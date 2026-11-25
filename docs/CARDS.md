@@ -67,6 +67,48 @@ broken-into hub can then disturb the queue, but not give the worker commands.
 Don't put passwords, tokens or `.env` contents into cards: they end up in
 `hub.db` and its backups.
 
+## Command line
+
+`scripts/hub_cards.py` (stdlib only, run it from a git checkout) wraps the API
+for both sides and keeps a local copy of the queue in `CARDS_ROOT/cards/`:
+
+```bash
+# author, once: the signing secret stays on this computer
+python3 scripts/hub_cards.py init-secret
+# author: draft -> fill cards/draft/<id>.md -> sign and publish
+python3 scripts/hub_cards.py new ~/git/myrepo fix-login "Fix the login redirect"
+python3 scripts/hub_cards.py publish <id>
+# worker: verify and take, report progress, hand in
+python3 scripts/hub_cards.py take <id>          # writes cards/doing/<id>.md
+python3 scripts/hub_cards.py set <id> 40 15 "writing tests"
+python3 scripts/hub_cards.py submit <id> report.md
+# author: what the worker touched, then the verdict
+python3 scripts/hub_cards.py check <id>
+python3 scripts/hub_cards.py review <id> approve "merged"
+```
+
+Settings are `KEY=VALUE` lines in `~/.lanehub/cards.env` (or `$CARDS_CONFIG`);
+the environment wins. `CARDS_HUB`, `CARDS_ROOT`, `CARDS_AUTHOR_KEY` /
+`CARDS_WORKER_KEY` (paths to files with chmod 600, not the keys themselves),
+`CARDS_SIGN_SECRET` (default `~/.lanehub/cards-sign.key`), `CARDS_WORKTREES`
+(default `~/git/card-worktrees`), `CARDS_BRANCH_PREFIX` (default `cards/`),
+`CARDS_WORKER_NAME`. `hub_cards.py --help` lists every command.
+
+- `take` refuses a card whose signature, or any signed answer, does not check
+  out, and a card already in the local `done/`. The snapshot it writes has the
+  same header and sections as a hand-written card, so worktree and folder
+  checks that read those files keep working offline.
+- `set` never stops the work: if the hub is down it updates the snapshot, warns
+  and exits 0. Every other call is safe to repeat after a lost answer.
+- `check` compares `git diff base...HEAD` **and** untracked files with the
+  card's allowed paths and flags junk (`__pycache__`, `.env`, …); paths outside
+  the repository are listed for a look by eye. Exit 1 when something is out of
+  bounds.
+- `progress` prints one line per open card and ends with `NEXT_CHECK_MIN=<n>`
+  or `ALL_DONE`, for whoever polls the queue.
+
+Exit codes: 0 done, 1 refused, 2 usage or settings, 3 hub unreachable.
+
 ## Reading
 
 ```bash
