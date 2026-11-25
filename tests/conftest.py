@@ -94,7 +94,7 @@ class FakeTG:
         raise AssertionError(f"unexpected Bot API method {method}")
 
 
-def _make_client(tmp_path, monkeypatch, boards_enabled: bool = False):
+def _make_client(tmp_path, monkeypatch, boards_enabled: bool = False, cards_enabled: bool = False):
     from app.config import settings
 
     monkeypatch.setattr(settings, "db_path", tmp_path / "hub.db")
@@ -105,6 +105,7 @@ def _make_client(tmp_path, monkeypatch, boards_enabled: bool = False):
     monkeypatch.setattr(settings, "webhook_check_interval", 0)
     monkeypatch.setattr(settings, "wake_max_age_hours", 0)  # test messages are dated 2023
     monkeypatch.setattr(settings, "boards_enabled", boards_enabled)
+    monkeypatch.setattr(settings, "cards_enabled", cards_enabled)
 
     fake = FakeTG()
     monkeypatch.setattr("app.telegram.tg_call", fake)
@@ -131,6 +132,11 @@ def client(tmp_path, monkeypatch):
 @pytest.fixture
 def boards_client(tmp_path, monkeypatch):
     yield from _make_client(tmp_path, monkeypatch, boards_enabled=True)
+
+
+@pytest.fixture
+def cards_client(tmp_path, monkeypatch):
+    yield from _make_client(tmp_path, monkeypatch, cards_enabled=True)
 
 
 def login(client):

@@ -64,6 +64,11 @@ class Settings:
         default_factory=lambda: _env("HUB_BOARDS").lower() in ("1", "true")
     )
 
+    # Dev cards module feature flag (HUB_CARDS="1" or "true").
+    cards_enabled: bool = field(
+        default_factory=lambda: _env("HUB_CARDS").lower() in ("1", "true")
+    )
+
     # Speech-to-text endpoint (multipart POST, field `file`, JSON reply with
     # `text`), e.g. https://api.openai.com/v1/audio/transcriptions or a
     # self-hosted Whisper server. Empty = voice messages are not transcribed.

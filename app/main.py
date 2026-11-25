@@ -105,6 +105,12 @@ def create_app() -> FastAPI:
         app.include_router(boards_admin_router)
         app.include_router(boards_client_router)
         app.include_router(boards_agent_router)
+    if settings.cards_enabled:
+        from .cards.routes_admin import router as cards_admin_router
+        from .cards.routes_agent import router as cards_agent_router
+
+        app.include_router(cards_admin_router)
+        app.include_router(cards_agent_router)
     app.include_router(bridge_router)
     return app
 
