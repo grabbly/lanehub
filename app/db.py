@@ -757,12 +757,15 @@ def query_feed(
 def migrate_chat(old_chat_id: int, new_chat_id: int) -> list[str]:
     """A basic group was upgraded to a supergroup (Telegram changes its id).
     Rebind lanes bound to the old id and carry the history over, or the feed
-    (filtered by the bound chat) loses it; returns the rebound slugs. Lanes
+    (filtered by the bound chat) loses it; returns the rebound slugs. The chat's
+    boards move too, whether or not the Boards module is on now. Lanes
     remember the move as `chat_moved`, so agents still sending the old id work.
 
     The supergroup numbers messages from 1 again, so old message ids are
     negated: left as they are, a new message would match an old row in
     store_message and inherit its seq, and cursors would skip it."""
+    from .boards import store as boards_store  # it imports this module
+
     with connect() as conn:
         rows = conn.execute(
             "SELECT slug FROM lanes WHERE default_chat_id = ?", (str(old_chat_id),)
@@ -780,6 +783,7 @@ def migrate_chat(old_chat_id: int, new_chat_id: int) -> list[str]:
             "ON CONFLICT(lane_slug, key) DO UPDATE SET value = excluded.value",
             [(r["slug"], f"{old_chat_id} {new_chat_id}") for r in rows],
         )
+        boards_store.move_chat(conn, str(old_chat_id), str(new_chat_id))
     return [r["slug"] for r in rows]
 
 

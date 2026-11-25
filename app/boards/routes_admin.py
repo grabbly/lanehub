@@ -253,6 +253,8 @@ def update_task(board_id: int, task_id: str, req: TaskUpdateRequest) -> Any:
             status_code=status.HTTP_409_CONFLICT,
             content={"detail": "version conflict", "task": e.current_task},
         )
+    except LookupError:  # deleted since the check above
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="task not found")
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e))
 

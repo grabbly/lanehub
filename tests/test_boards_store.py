@@ -1,3 +1,5 @@
+import threading
+
 import pytest
 from app.boards import store
 from app.config import settings
@@ -209,3 +211,98 @@ def test_events_and_cascade_delete():
     assert store.get_task(t["id"]) is None
     assert store.get_ledger_entry(l["id"]) is None
     assert len(store.list_events(bid)) == 0
+
+
+def _run_together(count, fn):
+    """Run fn(i) in `count` real threads released at the same moment; returns
+    what each call returned or raised, by index."""
+    barrier = threading.Barrier(count)
+    results = [None] * count
+
+    def worker(i):
+        barrier.wait(timeout=10)
+        try:
+            results[i] = fn(i)
+        except Exception as exc:  # noqa: BLE001 — the caller checks what was raised
+            results[i] = exc
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(count)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=60)
+    return results
+
+
+def test_parallel_edits_with_one_version_let_only_one_through():
+    board, _ = store.create_board(chat_id="-100", slug="race-board")
+    task = store.create_task(board_id=board["id"], title_i18n={"en": "Race"})
+
+    for round_no in range(40):
+        seen = store.get_task(task["id"])["version"]
+        results = _run_together(4, lambda i: store.update_task(
+            board_id=board["id"], task_id=task["id"], price=float(round_no * 10 + i + 1), version=seen,
+        ))
+        won = [r for r in results if isinstance(r, dict)]
+        lost = [r for r in results if isinstance(r, store.VersionConflictError)]
+        assert (len(won), len(lost)) == (1, 3), f"round {round_no}: {results}"
+
+        now = store.get_task(task["id"])
+        assert now["version"] == seen + 1
+        assert won[0] == now  # the answer is the winner's own card
+        assert all(r.current_task == now for r in lost)  # the losers see what beat them
+
+    # one event per accepted edit, none for the refused ones
+    with store._conn() as conn:
+        events = conn.execute(
+            "SELECT COUNT(*) FROM board_events WHERE task_id = ? AND action = 'task_updated'", (task["id"],)
+        ).fetchone()[0]
+    assert events == 40
+
+
+def test_parallel_edits_without_version_all_apply():
+    board, _ = store.create_board(chat_id="-100", slug="free-board")
+    task = store.create_task(board_id=board["id"], title_i18n={"en": "Free"})
+    results = _run_together(4, lambda i: store.update_task(
+        board_id=board["id"], task_id=task["id"], price=float(i + 1),
+    ))
+    assert all(isinstance(r, dict) for r in results), results
+    # every edit got its own version, and each caller is told its own one
+    assert sorted(r["version"] for r in results) == [2, 3, 4, 5]
+    assert sorted(r["price"] for r in results) == [1.0, 2.0, 3.0, 4.0]
+
+
+def test_edit_and_its_event_are_one_transaction(monkeypatch):
+    board, _ = store.create_board(chat_id="-100", slug="tx-board")
+    task = store.create_task(board_id=board["id"], title_i18n={"en": "Tx"}, price=1.0)
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("event log is down")
+
+    with monkeypatch.context() as m:
+        m.setattr(store, "record_event", broken)
+        with pytest.raises(RuntimeError):
+            store.update_task(board_id=board["id"], task_id=task["id"], price=2.0, version=1)
+    assert store.get_task(task["id"]) == task
+
+
+@pytest.mark.parametrize("version", [None, 1])
+def test_edit_of_a_card_deleted_meanwhile(monkeypatch, version):
+    """The card disappears between the read and the write: not a conflict (there
+    is nothing to show) and no event for a card that isn't there."""
+    board, _ = store.create_board(chat_id="-100", slug="gone-board")
+    task = store.create_task(board_id=board["id"], title_i18n={"en": "Gone"})
+    real = store._task_row_to_dict
+
+    def delete_after_read(row):
+        monkeypatch.setattr(store, "_task_row_to_dict", real)
+        store.delete_task(board["id"], task["id"])
+        return real(row)
+
+    monkeypatch.setattr(store, "_task_row_to_dict", delete_after_read)
+    with pytest.raises(LookupError):
+        store.update_task(board_id=board["id"], task_id=task["id"], price=2.0, version=version)
+    with store._conn() as conn:
+        actions = [r["action"] for r in conn.execute(
+            "SELECT action FROM board_events WHERE task_id = ? ORDER BY id", (task["id"],))]
+    assert "task_updated" not in actions

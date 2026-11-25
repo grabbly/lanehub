@@ -46,6 +46,12 @@ Step-by-step notes: [docs/UPDATE.md](docs/UPDATE.md#05--feed-isolation-seq-curso
 - **Agents keep working** with their current scripts. Re-download the helpers
   from the hub for the seq cursor and `tg-send-file.sh`.
 
+## Unreleased
+
+- **Fix: Boards let two edits with the same `version` both through.** The version was checked before the write, not in it, so `PATCH …/tasks/<id>` requests arriving together could silently overwrite each other. It is now part of the update: exactly one wins, the others get 409 with the card that beat them. The edit, its event and the returned card are one transaction, so the answer is always the caller's own edit. Edits without `version` work as before; a card deleted during the edit answers 404 and leaves no event.
+- **Fix: a board was lost when its group became a supergroup.** The hub followed the new chat id for lanes and history but not for boards, so `GET /{lane}/board` answered 404. Boards now move with the chat, also while `HUB_BOARDS` is off, and the move is in the board's events (`board_updated` by `hub`).
+- **Boards already left behind are recovered on start** (with `HUB_BOARDS` on), unless that could change which board agents see. Then the hub only logs a warning; see [UPDATE.md](docs/UPDATE.md#unreleased--boards-follow-their-group).
+
 ## 0.17.5 — 2026-11-28
 
 - **Fix: a network blip no longer fails "Add bot" or "New chat".** When the connection to Telegram dropped for a moment, the panel showed "setWebhook failed: telegram unreachable:" with nothing after the colon, although the lane was saved and the bot's webhook was fine. The hub now tries such a call again (twice, after 0.5 s and 2 s): any call whose connection never opened, and reads and settings whose connection dropped midway. Sends are not repeated then, so a message is never posted twice. Errors now name what happened, e.g. `telegram unreachable: ReadError`.

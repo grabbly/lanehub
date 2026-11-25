@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 import re
 import secrets as pysecrets
 import sqlite3
@@ -14,6 +15,8 @@ from typing import Any, Iterable
 
 from .. import db
 from ..config import settings
+
+LOG = logging.getLogger("lanehub.boards")
 
 LANGS = ("en", "pl", "ru", "uk")
 STATUSES = ("backlog", "queue", "doing", "waiting", "done")
@@ -395,6 +398,63 @@ def update_board(
             record_event(conn, board_id, actor=actor, action="board_updated", payload=payload)
 
     return get_board(board_id)
+
+
+def move_chat(conn: sqlite3.Connection, old_chat_id: str, new_chat_id: str) -> list[str]:
+    """Rebind every board of a chat whose id has changed (a basic group became a
+    supergroup), in the caller's transaction; returns their slugs. Called with
+    the module off too, so the tables may not exist."""
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'boards'").fetchone():
+        return []
+    rows = conn.execute("SELECT id, slug FROM boards WHERE chat_id = ? ORDER BY id", (old_chat_id,)).fetchall()
+    for r in rows:
+        conn.execute(
+            "UPDATE boards SET chat_id = ?, updated_at = ? WHERE id = ?",
+            (new_chat_id, int(time.time()), r["id"]),
+        )
+        record_event(
+            conn,
+            r["id"],
+            actor="hub",
+            action="board_updated",
+            payload={"chatId": new_chat_id, "movedFrom": old_chat_id},
+        )
+    return [r["slug"] for r in rows]
+
+
+def recover_moved_boards() -> list[str]:
+    """Boards left on the id a chat had before it became a supergroup: versions
+    up to 0.17.1 moved only the lanes. The move is known from the lanes'
+    `chat_moved` ("old new"). Runs on start; returns the slugs moved.
+
+    A board stays where it is, with a warning, when that could change what
+    agents see: the new chat already has a board (they would be switched to the
+    older one), a lane is bound to the old id, or records disagree."""
+    moved: list[str] = []
+    with _conn() as conn:
+        targets: dict[str, set[str]] = {}
+        for r in conn.execute("SELECT value FROM lane_state WHERE key = 'chat_moved'").fetchall():
+            ids = (r["value"] or "").split()
+            if len(ids) == 2 and ids[0] != ids[1]:
+                targets.setdefault(ids[0], set()).add(ids[1])
+        for old, news in targets.items():
+            left = [r["slug"] for r in conn.execute("SELECT slug FROM boards WHERE chat_id = ?", (old,)).fetchall()]
+            if not left:
+                continue
+            new = min(news)
+            if (
+                len(news) > 1
+                or conn.execute("SELECT 1 FROM lanes WHERE default_chat_id = ?", (old,)).fetchone()
+                or conn.execute("SELECT 1 FROM boards WHERE chat_id = ?", (new,)).fetchone()
+            ):
+                LOG.warning(
+                    "boards %s are still on chat %s, which became %s; not moved automatically, see docs/UPDATE.md",
+                    left, old, "/".join(sorted(news)),
+                )
+                continue
+            LOG.info("chat %s became %s; moving boards %s", old, new, left)
+            moved += move_chat(conn, old, new)
+    return moved
 
 
 def set_board_status(board_id: int, status_i18n: dict[str, str], actor: str = "agent") -> dict:
@@ -815,7 +875,11 @@ def update_task(
     version: int | None = None,
     actor: str = "admin",
 ) -> dict:
-    """Update task with optimistic concurrency. If version is provided and != current version, raises VersionConflictError."""
+    """Update task with optimistic concurrency. If version is provided and != current version, raises VersionConflictError.
+
+    The version is part of the UPDATE itself: handlers run in a thread pool, so
+    another edit can land between the SELECT below and the write. The edit, its
+    event and the returned card are one transaction."""
     with _conn() as conn:
         row = conn.execute("SELECT * FROM board_tasks WHERE id = ? AND board_id = ?", (task_id, board_id)).fetchone()
         if not row:
@@ -941,11 +1005,19 @@ def update_task(
         updates.append("updated_by = ?")
         params.append(actor)
 
+        where = "id = ? AND board_id = ?"
         params.extend([task_id, board_id])
-        conn.execute(
-            f"UPDATE board_tasks SET {', '.join(updates)} WHERE id = ? AND board_id = ?",
-            params,
-        )
+        if version is not None:
+            where += " AND version = ?"
+            params.append(version)
+        cur = conn.execute(f"UPDATE board_tasks SET {', '.join(updates)} WHERE {where}", params)
+        if cur.rowcount != 1:
+            row = conn.execute(
+                "SELECT * FROM board_tasks WHERE id = ? AND board_id = ?", (task_id, board_id)
+            ).fetchone()
+            if not row:
+                raise LookupError(f"Task {task_id} not found on board {board_id}")
+            raise VersionConflictError(_task_row_to_dict(row))
 
         if archived is not None:
             action = "archived" if archived else "unarchived"
@@ -969,7 +1041,9 @@ def update_task(
                 payload=payload,
             )
 
-    return get_task(task_id)
+        # Read before the commit: afterwards it could already be someone else's edit.
+        row = conn.execute("SELECT * FROM board_tasks WHERE id = ?", (task_id,)).fetchone()
+        return _task_row_to_dict(row)
 
 
 def set_task_client_done(

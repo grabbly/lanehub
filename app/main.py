@@ -45,6 +45,10 @@ HELPERS = {
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     db.connect().close()  # create schema up front
+    if settings.boards_enabled:
+        from .boards import store as boards_store
+
+        boards_store.recover_moved_boards()
     await runtime.sync_all()
     runtime.start_watchdog()
     runtime.start_stt_worker()

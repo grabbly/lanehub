@@ -22,8 +22,9 @@ the routes below exist (404) and nothing is shown in the panel.
 - **Settings**: team language (internal default), client language (client page
   default), currency, hourly rate (hours = price ÷ rate when you need them).
 
-Every change is written to an audit trail (`board_events`): who (`admin` or the
-lane slug), what, when.
+Every change is written to an audit trail (`board_events`): who (`admin`, the
+lane slug, `client`, or `hub` when it follows a group that became a
+supergroup), what, when.
 
 ## Who can do what
 

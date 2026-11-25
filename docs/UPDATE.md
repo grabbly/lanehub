@@ -76,6 +76,44 @@ itself and silently takes every update away from the new hub. So:
 
 ## Version-specific notes
 
+### Unreleased — boards follow their group
+
+No schema change. If you don't use Boards, nothing to do.
+
+Up to 0.17.1 a board stayed on the old chat id when its group became a supergroup
+(the first admin promotion does that): `GET /{lane}/board` answered 404 although
+the board and its cards were intact. Now boards move with the chat.
+
+**Boards left behind come back on the first start** with `HUB_BOARDS=1`: the hub
+remembers each lane's last move and moves the boards of the old id to the new one.
+Back up `data/hub.db` first, as always. It leaves a board alone and logs
+`boards […] are still on chat …; not moved automatically` when:
+
+- the new chat already has a board (say, one made as a workaround): agents use the
+  oldest board of a chat, so the old one would take its place unasked;
+- some lane is still bound to the old id;
+- two lanes remember different new ids for it.
+
+Nothing is logged if the hub has no record of the move: the lane was rebound by
+hand or deleted, or moved again since.
+
+**Moving a board by hand.** In these cases, and if a lane with a board still gets
+404, compare the ids: `defaultChatId` in `GET /{lane}/info` is the chat's id now,
+`chatId` in the list below is the board's. If you made a replacement board, first
+decide which of the two stays; delete the other only after copying what you need.
+
+```bash
+read -rs HUB_PASS   # the operator password, not echoed
+printf '{"password":"%s"}' "$HUB_PASS" |
+  curl -sS -c jar.txt -H 'Content-Type: application/json' -d @- "$HUB/api/login"
+curl -sS -b jar.txt "$HUB/admin/api/boards"   # find the board's id and chatId
+curl -sS -b jar.txt -X PATCH -H 'Content-Type: application/json' \
+  -d '{"chatId":"<new chat id>"}' "$HUB/admin/api/boards/<board id>"
+rm jar.txt
+```
+
+The client link does not change in any of these cases.
+
 ### 0.17.5 — Telegram calls retried after a network blip
 
 Server fix only, no database changes, nothing to re-download. When the
