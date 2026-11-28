@@ -46,6 +46,10 @@ Step-by-step notes: [docs/UPDATE.md](docs/UPDATE.md#05--feed-isolation-seq-curso
 - **Agents keep working** with their current scripts. Re-download the helpers
   from the hub for the seq cursor and `tg-send-file.sh`.
 
+## 0.17.5 — 2026-11-28
+
+- **Fix: a network blip no longer fails "Add bot" or "New chat".** When the connection to Telegram dropped for a moment, the panel showed "setWebhook failed: telegram unreachable:" with nothing after the colon, although the lane was saved and the bot's webhook was fine. The hub now tries such a call again (twice, after 0.5 s and 2 s): any call whose connection never opened, and reads and settings whose connection dropped midway. Sends are not repeated then, so a message is never posted twice. Errors now name what happened, e.g. `telegram unreachable: ReadError`.
+
 ## 0.17.4 — 2026-11-27
 
 - **Fix: `tg-send-file.sh` sent nothing when the caption started with `@`.** curl read a caption like `@name …` (a mention) as a file to attach, or `<…` as a file to read, and exited with code 26 before any request was made. Captions now go as plain text (`--form-string`) and arrive exactly as typed.

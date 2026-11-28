@@ -1,6 +1,7 @@
 """Thin async client for the Telegram Bot API + message-shape helpers."""
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -36,20 +37,47 @@ class TelegramError(Exception):
 
 def _redact(exc: Exception, bot_token: str) -> str:
     """Exception text without the bot token — httpx errors may embed the URL,
-    and these messages end up in logs and API error responses."""
+    and these messages end up in logs and API error responses. Led by the
+    exception's class, since some (a dropped connection) have no text at all."""
     text = str(exc)
-    return text.replace(bot_token, "<token>") if bot_token else text
+    text = text.replace(bot_token, "<token>") if bot_token else text
+    name = type(exc).__name__
+    return f"{name}: {text}" if text else name
+
+
+# httpx transport for tests; None = the real network.
+_transport: httpx.AsyncBaseTransport | None = None
+
+# Pauses before repeating a call that hit a network blip.
+RETRY_DELAYS: tuple[float, ...] = (0.5, 2.0)
+
+
+def _may_repeat(method: str, exc: Exception) -> bool:
+    """Is it safe to send this call again after `exc`? A connection that never
+    opened sent nothing, so any call may go again. A connection dropped midway
+    may have delivered the request: only reads and settings (get*/set*/delete*)
+    are repeated then, never a send that could post twice. Timeouts are not
+    blips: a long getUpdates poll ends in one by design."""
+    if isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout)):
+        return True
+    return isinstance(exc, (httpx.NetworkError, httpx.RemoteProtocolError)) and method.startswith(("get", "set", "delete"))
 
 
 async def tg_call(bot_token: str, method: str, payload: dict | None = None, timeout: float = 15) -> Any:
     """Call one Bot API method; return the `result` field or raise TelegramError."""
     url = f"{settings.telegram_api}/bot{bot_token}/{method}"
-    try:
-        async with httpx.AsyncClient() as client:
-            resp = await client.post(url, json=payload or {}, timeout=timeout)
-        data = resp.json()
-    except Exception as exc:  # network / JSON errors
-        raise TelegramError(f"telegram unreachable: {_redact(exc, bot_token)}") from exc
+    for attempt in range(len(RETRY_DELAYS) + 1):
+        try:
+            async with httpx.AsyncClient(transport=_transport) as client:
+                resp = await client.post(url, json=payload or {}, timeout=timeout)
+            data = resp.json()
+            break
+        except Exception as exc:  # network / JSON errors
+            if attempt < len(RETRY_DELAYS) and _may_repeat(method, exc):
+                LOG.info("%s: %s, trying again", method, _redact(exc, bot_token))
+                await asyncio.sleep(RETRY_DELAYS[attempt])
+                continue
+            raise TelegramError(f"telegram unreachable: {_redact(exc, bot_token)}") from exc
     if not data.get("ok"):
         raise TelegramError(data.get("description", "telegram error"), data)
     return data.get("result")
@@ -95,7 +123,7 @@ async def tg_upload(bot_token: str, method: str, field: str, filename: str, cont
     url = f"{settings.telegram_api}/bot{bot_token}/{method}"
     form = {k: (json.dumps(v) if isinstance(v, (dict, list)) else str(v)) for k, v in data.items() if v is not None}
     try:
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(transport=_transport) as client:
             resp = await client.post(url, data=form, files={field: (filename, content, mime)}, timeout=timeout)
         body = resp.json()
     except Exception as exc:
