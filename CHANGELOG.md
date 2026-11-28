@@ -46,11 +46,15 @@ Step-by-step notes: [docs/UPDATE.md](docs/UPDATE.md#05--feed-isolation-seq-curso
 - **Agents keep working** with their current scripts. Re-download the helpers
   from the hub for the seq cursor and `tg-send-file.sh`.
 
-## Unreleased
+## 0.18.0 — 2026-11-28
 
+- **New: Dev cards (optional, `HUB_CARDS=1`)** — a queue of engineering tasks one agent hands to another. The *author* writes a card and reviews the result; the *worker*, started by a person, takes it and works in its own git branch. The hub keeps the card, its status, progress, questions, reports and reviews: `draft → todo → doing → review → done`, plus `blocked` and `cancelled`. Exactly one worker gets a card; a change that no longer applies answers 409 with the card as it is now; repeating a call after a lost answer is safe. The hub never starts a worker, never touches git and never posts cards to a chat; lanes and clients can't see cards. See [docs/CARDS.md](docs/CARDS.md).
+- **Cards keys are their own:** `X-Cards-Key` with the role `author` or `worker`, made and revoked by the operator under `/admin/api/cards/keys`. The value is shown once; the hub stores only its sha256. Lane keys open nothing here.
+- **Signed cards:** `publish`, `answer` and `rework` carry an HMAC made with a secret that stays on the author's computer (`scripts/cards_sign.py`). The worker checks it before acting, so a stolen key or a broken-into hub can't give the worker commands.
+- **Command line `scripts/hub_cards.py`** (stdlib only) for both sides: `new`, `publish`, `take`, `set`, `block`, `answer`, `submit`, `check`, `review`, `progress`. It keeps a local copy of the queue as Markdown files, and `check` lists files the worker touched outside the card's paths.
 - **Fix: Boards let two edits with the same `version` both through.** The version was checked before the write, not in it, so `PATCH …/tasks/<id>` requests arriving together could silently overwrite each other. It is now part of the update: exactly one wins, the others get 409 with the card that beat them. The edit, its event and the returned card are one transaction, so the answer is always the caller's own edit. Edits without `version` work as before; a card deleted during the edit answers 404 and leaves no event.
 - **Fix: a board was lost when its group became a supergroup.** The hub followed the new chat id for lanes and history but not for boards, so `GET /{lane}/board` answered 404. Boards now move with the chat, also while `HUB_BOARDS` is off, and the move is in the board's events (`board_updated` by `hub`).
-- **Boards already left behind are recovered on start** (with `HUB_BOARDS` on), unless that could change which board agents see. Then the hub only logs a warning; see [UPDATE.md](docs/UPDATE.md#unreleased--boards-follow-their-group).
+- **Boards already left behind are recovered on start** (with `HUB_BOARDS` on), unless that could change which board agents see. Then the hub only logs a warning; see [UPDATE.md](docs/UPDATE.md#0180--dev-cards-boards-follow-their-group).
 
 ## 0.17.5 — 2026-11-28
 

@@ -451,6 +451,8 @@ Create a Messenger lane in the admin panel, or with
   `hub_session`.
 - `/admin/api/*` — operator API (lane CRUD, key rotation, hub settings, merged
   feed, send-as-lane), authenticated with the `hub_session` cookie.
+- `/api/cards/*` — Dev cards (only with `HUB_CARDS=1`), authenticated with
+  `X-Cards-Key`, not a lane key. See [CARDS.md](CARDS.md).
 - Documented in [ADMIN-GUIDE.md](ADMIN-GUIDE.md); full endpoint schemas are in
   the interactive OpenAPI docs at `/docs`.
 

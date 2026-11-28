@@ -9,7 +9,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-VERSION = "0.17.5"
+VERSION = "0.18.0"
 
 
 def _env(name: str, default: str = "") -> str:

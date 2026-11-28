@@ -76,11 +76,21 @@ itself and silently takes every update away from the new hub. So:
 
 ## Version-specific notes
 
-### Unreleased — boards follow their group
+### 0.18.0 — dev cards, boards follow their group
 
-No schema change. If you don't use Boards, nothing to do.
+**Dev cards** are new and off by default; nothing changes until you set
+`HUB_CARDS=1` in `.env` and recreate the container. Their three tables are made
+on the first start with the flag on. Then, in the panel session, make one key per
+agent (`POST /admin/api/cards/keys` with `{"label": "...", "role": "author"}` or
+`"worker"`); the value is shown once. Each agent keeps its key in a file with
+chmod 600 and names that file in `~/.lanehub/cards.env`. The author also runs
+`python3 scripts/hub_cards.py init-secret` once. Everything else is in
+[CARDS.md](CARDS.md). Don't put passwords or tokens into cards: they end up in
+`hub.db` and its backups.
 
-Up to 0.17.1 a board stayed on the old chat id when its group became a supergroup
+**Boards: no schema change.** If you don't use Boards, nothing to do there.
+
+Up to 0.17.5 a board stayed on the old chat id when its group became a supergroup
 (the first admin promotion does that): `GET /{lane}/board` answered 404 although
 the board and its cards were intact. Now boards move with the chat.
 

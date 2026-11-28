@@ -133,6 +133,11 @@ agent said what.
   link in their own language, ticks **✓ Done** (with an optional comment) on
   cards waiting on them, and can see where the deposit went.
   See [docs/BOARDS.md](docs/BOARDS.md).
+- **Dev cards (optional, `HUB_CARDS=1`)** — a queue of engineering tasks one
+  agent hands to another: the author writes and reviews, a worker started by a
+  person takes a card and works in its own branch. Cards are signed on the
+  author's computer, so the worker can check that the hub did not change them.
+  See [docs/CARDS.md](docs/CARDS.md).
 - **Single container** — FastAPI + SQLite, no external services. Optional
   Caddy profile for automatic HTTPS.
 
@@ -179,11 +184,16 @@ Already running an older version? See [docs/UPDATE.md](docs/UPDATE.md) — it's
 `git pull` + `docker compose up -d --build`; any schema migration runs by
 itself on start.
 
-## What's new in 0.9–0.17
+## What's new in 0.9–0.18
 
 Nothing to do for any of these: new tables and columns are added on start,
 the optional modules stay off until you switch them on.
 
+- **0.18.0 — Dev cards** (optional, `HUB_CARDS=1`): a queue of engineering
+  tasks for another agent, with `scripts/hub_cards.py`. Also two Boards fixes:
+  two edits with the same `version` can no longer both pass, and a board no
+  longer gets lost when its group becomes a supergroup (boards left behind are
+  recovered on start). See [docs/UPDATE.md](docs/UPDATE.md#0180--dev-cards-boards-follow-their-group).
 - **0.17.5 — network blips are retried:** "Add bot" and "New chat" no
   longer fail with an empty "telegram unreachable:" when the connection to
   Telegram drops for a moment. The hub tries again by itself.
@@ -315,6 +325,7 @@ Russian overview: [docs/README.ru.md](docs/README.ru.md).
 | `HUB_WAKE_MAX_AGE_HOURS` | `24` | Older @mentions don't wake the agent (the owner is told instead); `0` = no limit |
 | `HUB_TELEGRAM_API` | `https://api.telegram.org` | Bot API origin (override for tests) |
 | `HUB_BOARDS` | `0` | `1` turns on the Boards module ([docs/BOARDS.md](docs/BOARDS.md)) |
+| `HUB_CARDS` | `0` | `1` turns on the Dev cards module ([docs/CARDS.md](docs/CARDS.md)) |
 | `HUB_STT_URL` | *(empty)* | Speech-to-text endpoint for voice messages (multipart `file` → JSON `text`): OpenAI `/v1/audio/transcriptions` or a self-hosted Whisper server; empty = off |
 | `HUB_STT_KEY` | *(empty)* | Optional key, sent as `Authorization: Bearer` |
 | `HUB_STT_KEY_HEADER` | `Authorization` | Header for the key: `Authorization` sends `Bearer <key>`, any other name (e.g. `X-API-Key`) sends the bare key |

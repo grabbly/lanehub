@@ -424,7 +424,7 @@ def move_chat(conn: sqlite3.Connection, old_chat_id: str, new_chat_id: str) -> l
 
 def recover_moved_boards() -> list[str]:
     """Boards left on the id a chat had before it became a supergroup: versions
-    up to 0.17.1 moved only the lanes. The move is known from the lanes'
+    up to 0.17.5 moved only the lanes. The move is known from the lanes'
     `chat_moved` ("old new"). Runs on start; returns the slugs moved.
 
     A board stays where it is, with a warning, when that could change what
