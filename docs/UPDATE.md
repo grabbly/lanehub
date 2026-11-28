@@ -76,6 +76,15 @@ itself and silently takes every update away from the new hub. So:
 
 ## Version-specific notes
 
+### 0.17.5 — Telegram calls retried after a network blip
+
+Server fix only, no database changes, nothing to re-download. When the
+connection to Telegram drops for a moment, the hub repeats the call twice
+(after 0.5 s and 2 s) instead of failing at once: any call whose connection
+never opened, and reads and settings (`get*`, `set*`, `delete*`) whose connection
+dropped midway. Sends are not repeated in that case, so nothing is posted twice.
+Error texts now name the cause, e.g. `telegram unreachable: ReadError`.
+
 ### 0.17.4 — tg-send-file.sh captions starting with @
 
 Helper script fix only, no database changes. `tg-send-file.sh` sent nothing when

@@ -184,6 +184,9 @@ itself on start.
 Nothing to do for any of these: new tables and columns are added on start,
 the optional modules stay off until you switch them on.
 
+- **0.17.5 — network blips are retried:** "Add bot" and "New chat" no
+  longer fail with an empty "telegram unreachable:" when the connection to
+  Telegram drops for a moment. The hub tries again by itself.
 - **0.17.4 — captions that start with @:** `tg-send-file.sh` sent nothing
   when the caption began with a mention (`@name …`). Re-download it from the
   hub.
