@@ -125,13 +125,33 @@ CREATE INDEX IF NOT EXISTS idx_drafts ON drafts(lane_slug, status, id);
 LANE_LOG_CAP = 300
 
 
+class _ClosingConnection(sqlite3.Connection):
+    """Connection whose ``with`` block closes it after commit/rollback.
+
+    Standard ``sqlite3.Connection.__exit__`` only finishes the transaction and
+    leaves the file descriptor open until GC; closing here avoids leaking
+    connections and Python 3.13+ ResourceWarnings while keeping explicit
+    ``conn = db.connect()`` callers working unchanged.
+    """
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        try:
+            return super().__exit__(exc_type, exc_val, exc_tb)
+        finally:
+            self.close()
+
+
 def connect() -> sqlite3.Connection:
     settings.db_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(settings.db_path, timeout=10)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.executescript(SCHEMA)
-    _ensure_columns(conn)
+    conn = sqlite3.connect(settings.db_path, timeout=10, factory=_ClosingConnection)
+    try:
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.executescript(SCHEMA)
+        _ensure_columns(conn)
+    except BaseException:
+        conn.close()
+        raise
     return conn
 
 
