@@ -85,6 +85,12 @@ Special boxes on the Chats tab:
   sending this bot's updates to another address, so the hub receives nothing
   for it. The card shows where and since when. Stop that system (or revoke the
   bot's token in @BotFather and paste the new one), then click **Take back**.
+- **chat gone** (red badge) — Telegram reported that this lane's bound chat
+  no longer exists or the bot was removed (`group chat was deleted`, `chat not
+  found`, `bot was kicked`, `bot is not a member`). The card shows Telegram's
+  error and since when. If the group is gone for good, **Pause** (disable) or
+  **Unbind** the lane; if it was temporary (for example the bot was re-added),
+  the flag clears automatically as soon as the chat responds again.
 - **Chat** — shows the bound chat with an **Unbind** button (unbinding stops the
   bot from posting until bound again). If the bot has seen other chats, **Move to**
   chips let you rebind the bot to another group with one click.

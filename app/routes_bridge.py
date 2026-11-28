@@ -38,7 +38,16 @@ from .autopilot import (
     set_autopilot_on,
 )
 from .config import settings
-from .runtime import canonicalize_binding, ingest_update, runtime, webhook_lost
+from .runtime import (
+    canonicalize_binding,
+    chat_gone,
+    clear_chat_gone,
+    ingest_update,
+    is_chat_gone_error,
+    mark_chat_gone,
+    runtime,
+    webhook_lost,
+)
 
 router = APIRouter()
 
@@ -103,6 +112,8 @@ def bound_chat(lane: dict, chat_id: str | None) -> str:
 def _send_failed(lane: dict, exc: telegram.TelegramError) -> HTTPException:
     """Remember the failure for /info and turn it into a 502."""
     db.set_lane_state(lane["slug"], "last_send_error", f"{int(time.time())} {exc}")
+    if is_chat_gone_error(exc):
+        mark_chat_gone(lane["slug"], str(exc))
     return HTTPException(status_code=502, detail=str(exc))
 
 
@@ -145,6 +156,7 @@ async def perform_send(
         message_ids.append(result.get("message_id"))
         rows.append(_record_outgoing(lane, result, result.get("text", part)))
     assert first is not None
+    clear_chat_gone(lane["slug"])
     return {
         "ok": True,
         "messageId": first.get("message_id"),
@@ -210,6 +222,7 @@ async def send_file(
         raise _send_failed(lane, exc)
     media = telegram.extract_media(result)
     row = _record_outgoing(lane, result, telegram.extract_text(result), media)
+    clear_chat_gone(lane["slug"])
     return {
         "ok": True,
         "messageId": result.get("message_id"),
@@ -726,10 +739,16 @@ async def info(lane_slug: str, x_bridge_token: str = Header(default="")) -> dict
     mode = settings.resolved_delivery_mode()
     chat_type = await _chat_type(lane)
     lost = webhook_lost(lane_slug)
+    gone = chat_gone(lane_slug)
     warnings = []
     if lost:
         warnings.append(f"Telegram delivers this bot's updates to {lost['url'] or 'nowhere'}, not to this hub "
                         "— the lane receives nothing until the operator takes the bot back")
+    if gone:
+        warnings.append(
+            f"Telegram says this lane's chat is gone ({gone['error']}). "
+            "If the group is gone for good, disable this lane."
+        )
     if chat_type == "group":
         warnings.append(BASIC_GROUP_WARNING)
 
@@ -761,6 +780,7 @@ async def info(lane_slug: str, x_bridge_token: str = Header(default="")) -> dict
         "webhook": await _webhook_status(lane) if mode == "webhook" or _send_only(lane) else None,
         # set by the hub's watchdog while the bot's updates go somewhere else
         "webhookLost": lost,
+        "chatGone": gone,
         "polling": runtime.polling(lane["slug"]),
         "storedMessages": db.count_messages(lane["slug"]),
         "seenChats": db.seen_chats(lane["slug"]),

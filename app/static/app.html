@@ -1477,9 +1477,12 @@ function createLaneRow(l, chatId, titleOf, isUnboundBlock) {
   const messengerPill = '<span class="pill">Messenger</span>';
   const statusPill = !l.enabled ? '<span class="pill warn">paused</span>'
     : isMessenger ? messengerPill
+    : l.chatGone ? '<span class="pill danger" title="Telegram says this chat is gone or the bot was removed">chat gone</span>'
     : l.webhookLost ? '<span class="pill danger" title="Telegram delivers this bot\'s updates somewhere else">updates go elsewhere</span>'
     : recvPill;
-  const extraPill = (isMessenger && !l.enabled) ? '<span class="pill">Messenger</span> ' : '';
+  const extraPill = (isMessenger && !l.enabled) ? '<span class="pill">Messenger</span> '
+    : (l.enabled && l.chatGone && l.webhookLost) ? '<span class="pill danger" title="Telegram delivers this bot\'s updates somewhere else">updates go elsewhere</span> '
+    : '';
   const autoPill = l.autopilot?.on ? '<span class="pill ok">🤖 autopilot</span>' : '';
 
   rowWrap.innerHTML = `
@@ -1580,6 +1583,11 @@ function createLaneDetailHTML(l, chatId, titleOf, isUnboundBlock) {
       <span class="inline">
         <span class="pill danger" style="white-space:normal;overflow-wrap:anywhere;border-radius:10px">Since ${esc(new Date(l.webhookLost.since * 1000).toLocaleString())} Telegram sends this bot's updates to ${esc(l.webhookLost.url || 'nowhere (webhook deleted)')} — nothing reaches the hub</span>
         <button class="btn sm danger" data-act="take-back">Take back</button>
+      </span>` : ''}
+      ${l.chatGone ? `
+      <span></span>
+      <span class="inline">
+        <span class="pill danger" style="white-space:normal;overflow-wrap:anywhere;border-radius:10px">Since ${esc(new Date(l.chatGone.since * 1000).toLocaleString())} — Telegram says: ${esc(l.chatGone.error)}. If the group is gone for good, disable this lane.</span>
       </span>` : ''}
 
       <span>Chat</span>
