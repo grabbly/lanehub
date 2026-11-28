@@ -57,12 +57,21 @@ def ingest_update(lane_slug: str, upd: dict) -> None:
         return
     chat = msg.get("chat", {})
     targets = route_update(lane_slug, chat.get("id"))  # before a migration rebinds the chat
+    moved: list[str] = []
     if msg.get("migrate_to_chat_id") and chat.get("id") is not None:
         # The group became a supergroup under a new id: follow it, or every
         # later /send would fail with "chat not found".
         moved = db.migrate_chat(chat["id"], msg["migrate_to_chat_id"])
         if moved:
             LOG.info("chat %s migrated to %s; rebound lanes %s", chat["id"], msg["migrate_to_chat_id"], moved)
+    chat_id_str = str(chat["id"]) if chat.get("id") is not None else ""
+    if chat_id_str:
+        for slug in targets:
+            target_lane = db.get_lane(slug)
+            if target_lane and (target_lane.get("default_chat_id") or "").strip() == chat_id_str:
+                clear_chat_gone(slug)
+    for slug in moved:
+        clear_chat_gone(slug)
     media = telegram.extract_media(msg)
     for slug in targets:
         db.store_message(
@@ -430,6 +439,8 @@ class LaneRuntime:
                 await telegram.set_chat_commands(lane["bot_token"], chat_id, bot_commands(lane))
             except telegram.TelegramError as exc:
                 LOG.warning("lane %s: setMyCommands failed: %s", lane["slug"], exc)
+                if is_chat_gone_error(exc):
+                    mark_chat_gone(lane["slug"], str(exc))
 
     async def _autopilot_loop(self) -> None:
         LOG.info("autopilot background loop started (interval=30s)")
@@ -537,6 +548,48 @@ def webhook_lost(slug: str) -> dict | None:
     """{url, since} while the watchdog sees the lane's bot delivering elsewhere."""
     raw = db.get_lane_state(slug, "webhook_lost")
     return json.loads(raw) if raw else None
+
+
+_CHAT_GONE_PHRASES = (
+    "group chat was deleted",
+    "chat not found",
+    "bot was kicked",
+    "bot is not a member",
+)
+
+
+def is_chat_gone_error(exc: Exception | str) -> bool:
+    """True when Telegram reports the lane's chat no longer exists or the bot
+    was removed from it. Excludes network failures, 429s, and supergroup upgrades."""
+    if isinstance(exc, telegram.TelegramError) and exc.payload.get("error_code") == 429:
+        return False
+    msg = str(exc).lower()
+    if "telegram unreachable:" in msg or "too many requests" in msg or "429" in msg:
+        return False
+    if "upgraded to a supergroup" in msg:
+        return False
+    return any(phrase in msg for phrase in _CHAT_GONE_PHRASES)
+
+
+def chat_gone(slug: str) -> dict | None:
+    """{error, since} when Telegram reported the lane's bound chat is gone."""
+    raw = db.get_lane_state(slug, "chat_gone")
+    return json.loads(raw) if raw else None
+
+
+def mark_chat_gone(slug: str, error: str) -> None:
+    """Remember that Telegram says this lane's chat is gone; keep `since` on repeat."""
+    known = chat_gone(slug)
+    if known and known.get("error") == error:
+        return
+    since = known["since"] if known else int(time.time())
+    db.set_lane_state(slug, "chat_gone", json.dumps({"error": error, "since": since}))
+
+
+def clear_chat_gone(slug: str) -> None:
+    """Clear the chat_gone flag once the chat responds again."""
+    if chat_gone(slug) is not None:
+        db.delete_lane_state(slug, "chat_gone")
 
 
 runtime = LaneRuntime()

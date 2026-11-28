@@ -269,9 +269,14 @@ answered live by Telegram:
   sees this bot's updates going somewhere else (`url` empty = the webhook was
   deleted), else `null`. The lane receives nothing until the operator presses
   **Take back** in the panel.
+- `chatGone` — `{"error": "<Telegram description>", "since": <unix>}` when
+  Telegram told the hub the bound chat is gone (`group chat was deleted`,
+  `chat not found`, `bot was kicked`, `bot is not a member`), else `null`.
+  Clears automatically once a message arrives from the bound chat or a send to
+  it succeeds.
 - `chatType` — Telegram's type of the bound chat (`group`, `supergroup`,
   `channel`, `private`), `null` if unknown.
-- `warnings` — plain-language problems to fix: a lost webhook, or a bound
+- `warnings` — plain-language problems to fix: a lost webhook, a gone chat, or a bound
   **basic group** (`chatType: "group"`). There a bot may receive only the
   owner's messages and nobody else's, even as an admin, and each bot numbers
   messages its own way, so `/feed` shows a message once per bot. Convert it to

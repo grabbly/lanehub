@@ -22,7 +22,7 @@ from . import db, messenger, telegram
 from .autopilot import get_autopilot_state, set_autopilot_off
 from .config import settings
 from .routes_bridge import _receiver_url, perform_send
-from .runtime import runtime, webhook_lost
+from .runtime import chat_gone, clear_chat_gone, runtime, webhook_lost
 
 router = APIRouter(prefix="/admin/api")
 
@@ -84,6 +84,7 @@ def _lane_view(lane: dict) -> dict:
         "webhookUrl": _receiver_url(lane) if mode == "webhook" and not messenger.is_messenger(lane) else None,
         "polling": runtime.polling(lane["slug"]),
         "webhookLost": webhook_lost(lane["slug"]),  # {url, since} while updates go elsewhere
+        "chatGone": chat_gone(lane["slug"]),  # {error, since} while Telegram says the chat is gone
         "storedMessages": db.count_messages(lane["slug"]),
         # Lanes of the same bot (one per chat) — and the chats it was seen in by
         # any of them, so a new lane of an existing bot can be bound by a click.
@@ -402,6 +403,8 @@ async def lanes_update(slug: str, req: LaneUpdate, hub_session: str | None = Coo
             fields.get("bot_token", lane["bot_token"]), req.default_chat_id
         )
         remember_chat_alias(slug, req.default_chat_id, fields["default_chat_id"])
+        if fields["default_chat_id"] != (lane.get("default_chat_id") or "").strip():
+            clear_chat_gone(slug)
     take_over = False
     if req.receive_mode is not None and req.receive_mode != (lane.get("receive_mode") or "hub"):
         # Who receives the updates is a property of the bot, not of one chat:
