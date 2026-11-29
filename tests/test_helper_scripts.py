@@ -341,11 +341,12 @@ def test_report_hub_ok_false_logs_and_exits_nonzero(tmp_path, make_hub):
     assert entry["text"] == "hello"
 
 
-@pytest.mark.parametrize("status,body,expect_logged,expect_failed_stdout", [
-    (500, {"detail": "upstream error"}, True, True),
-    (502, "Bad Gateway", False, False),
+@pytest.mark.parametrize("status,body", [
+    (500, {"detail": "upstream error"}),
+    (502, "Bad Gateway"),  # a proxy's plain-text page: jq used to kill the script under set -e
+    (502, "<html><body>502 Bad Gateway</body></html>"),
 ])
-def test_report_hub_5xx_behavior(tmp_path, make_hub, status, body, expect_logged, expect_failed_stdout):
+def test_report_hub_error_is_logged_and_reported(tmp_path, make_hub, status, body):
     base, _ = make_hub(post_handler=lambda req: (status, body))
     proj = _setup_script(tmp_path, "tg-report.sh", base, chat_id="-100")
 
@@ -356,18 +357,26 @@ def test_report_hub_5xx_behavior(tmp_path, make_hub, status, body, expect_logged
         text=True,
         timeout=30,
     )
-    assert res.returncode != 0
-    log_path = proj / "tg-chat-log.jsonl"
-    if expect_logged:
-        assert res.returncode == 1
-        assert expect_failed_stdout and "FAILED:" in res.stdout
-        entry = json.loads(log_path.read_text().strip())
-        assert entry["ok"] is False and entry["text"] == "hello"
-    else:
-        # Non-JSON 5xx breaks jq under set -euo pipefail before logging or printing FAILED:.
-        assert "FAILED:" not in res.stdout
-        assert not log_path.exists()
-        assert res.stderr
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert "FAILED:" in res.stdout
+    entry = json.loads((proj / "tg-chat-log.jsonl").read_text().strip())
+    assert entry["ok"] is False and entry["text"] == "hello" and entry["message_id"] is None
+
+
+def test_report_hub_unreachable_is_logged_and_reported(tmp_path):
+    proj = _setup_script(tmp_path, "tg-report.sh", _unused_base_url(), chat_id="-100")
+
+    res = subprocess.run(
+        ["bash", "tg-report.sh", "hello"],
+        cwd=proj,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert "FAILED:" in res.stdout and "hub unreachable" in res.stdout
+    entry = json.loads((proj / "tg-chat-log.jsonl").read_text().strip())
+    assert entry["ok"] is False and entry["text"] == "hello"
 
 
 def test_report_missing_env_fails(tmp_path):

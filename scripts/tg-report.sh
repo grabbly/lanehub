@@ -47,19 +47,28 @@ CHAT_OVERRIDE="${TG_CHAT_ID:-${LANEHUB_CHAT_ID:-}}"
 BODY="$(jq -cn --arg text "$MSG" --arg chat "$CHAT_OVERRIDE" \
   'if $chat == "" then {text:$text} else {text:$text, chatId:$chat} end')"
 
-resp="$(curl -s -X POST "${LANEHUB_BASE}/${LANEHUB_LANE}/send" \
+# A hub that can't be reached, or a proxy answering with an HTML/plain error
+# page, must still end in the log and in FAILED below — not kill the script
+# halfway under `set -e`.
+if ! resp="$(curl -sS -X POST "${LANEHUB_BASE}/${LANEHUB_LANE}/send" \
   -H "X-Bridge-Token: ${LANEHUB_API_KEY}" \
   -H "Content-Type: application/json" \
-  -d "$BODY")"
+  -d "$BODY")"; then
+  resp="${resp:-hub unreachable: ${LANEHUB_BASE}}"
+fi
 
 # --- durable history -------------------------------------------------------
 # The hub stores every send in its own DB, but tg-chat-log.jsonl stays our
 # versioned source of truth (same format as before the LaneHub migration).
 LOG="$HERE/tg-chat-log.jsonl"
 ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-ok="$(printf '%s' "$resp" | jq -r '.ok // false')"
-mid="$(printf '%s' "$resp" | jq -r '.messageId // "null"')"
-chat="$(printf '%s' "$resp" | jq -r '.chatId // "null"')"
+if printf '%s' "$resp" | jq -e 'type == "object"' > /dev/null 2>&1; then
+  ok="$(printf '%s' "$resp" | jq -r 'if .ok == true then "true" else "false" end')"
+  mid="$(printf '%s' "$resp" | jq -c '.messageId // null')"
+  chat="$(printf '%s' "$resp" | jq -r '.chatId // "null"')"
+else
+  ok=false; mid=null; chat=null
+fi
 jq -cn --arg ts "$ts" --arg chat "$chat" --argjson mid "$mid" \
   --argjson ok "$ok" --arg text "$MSG" \
   '{ts:$ts,dir:"out",via:"lanehub",chat_id:$chat,message_id:$mid,ok:$ok,text:$text}' >> "$LOG"
