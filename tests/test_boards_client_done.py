@@ -1,3 +1,4 @@
+import contextlib
 import sqlite3
 import time
 from datetime import datetime, timezone
@@ -76,7 +77,7 @@ def test_upgrade_path_old_db_without_client_done_column(tmp_path, monkeypatch):
     with store._conn():
         pass
 
-    with sqlite3.connect(str(db_file)) as c:
+    with contextlib.closing(sqlite3.connect(str(db_file))) as c:
         t_cols = [r[1] for r in c.execute("PRAGMA table_info(board_tasks)").fetchall()]
         assert "client_done_at" in t_cols
         assert "client_done_comment" in t_cols
