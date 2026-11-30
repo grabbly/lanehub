@@ -113,13 +113,25 @@ Special boxes on the Chats tab:
     activity, models used, durations, context occupancy, resets, and errors.
 - **Action buttons**:
   - **✉ Send to teammate** (formerly copy DM text) — copies a DM-ready message
-    for the bot's owner containing the lane API address, key, and ready-to-run
-    curl commands (feed, send, file, info). If the key was rotated, notes the
-    rotation date.
-  - **Agent instructions** (formerly agent recipes) — opens a dialog with the
-    full instructions block (ready to paste into CLAUDE.md / agent prompt, with
-    key, URL, and bound chat ID inlined) in Russian or English, plus copyable
-    curl commands. Disabled if the lane is not bound to a chat.
+    for the bot's owner: the one-line `claude mcp add …` command (when MCP is
+    on), then the lane API address, key, and ready-to-run curl commands (feed,
+    send, file, info). If the key was rotated, notes the rotation date.
+  - **Agent instructions** (formerly agent recipes) — a short prompt to paste
+    into Claude Code opened in the agent's project folder, in Russian or
+    English, with the key, URL and bound chat inlined. Two kinds:
+    - **MCP (recommended, the default)** — Claude runs one command,
+      `claude mcp add --transport http --scope local lanehub <hub>/<lane>/mcp
+      --header "X-Bridge-Token: <key>"`, and after a restart the agent has chat
+      tools: read the chat, send messages and files of any kind (photo, video,
+      audio, voice, GIF, document), open attachments, ask the owner, autopilot,
+      hand over secrets. The key lands in the user's `~/.claude.json`, not in
+      the project, and the hub itself tells the agent who it is and the chat
+      rules — nothing goes into CLAUDE.md. See [API.md](API.md#post-lanemcp--mcp-server-for-agents).
+    - **Shell helpers (classic)** — the older prompt: `.lanehub.env` with the
+      key, the `tg-*.sh` scripts and a CLAUDE.md block. For agents without MCP.
+
+    With `HUB_MCP=0` the hub has no MCP server and the dialog shows only the
+    classic prompt. Disabled if the lane is not bound to a chat.
   - **Pause** / **Resume** — pauses or resumes the bot. When paused, the bot stops
     posting and rejects watcher wakes, but history and configuration are kept.
   - **Remove from chat** — deletes the lane after confirmation. The lane's API key

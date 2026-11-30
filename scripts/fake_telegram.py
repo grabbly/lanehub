@@ -79,7 +79,7 @@ async def bot_api(token: str, method: str, request: Request) -> dict:
         sent_messages.append({"token": token, **result})
         return {"ok": True, "result": result}
 
-    if method in ("sendPhoto", "sendDocument") and upload:
+    if method in ("sendPhoto", "sendDocument", "sendVideo", "sendAudio", "sendVoice", "sendAnimation") and upload:
         field, f = upload
         size = len(await f.read())
         fid = f"fake{next(_message_ids)}"
@@ -93,6 +93,9 @@ async def bot_api(token: str, method: str, request: Request) -> dict:
             result["caption"] = payload["caption"]
         if field == "photo":
             result["photo"] = [{"file_id": fid, "file_unique_id": fid, "file_size": size, "width": 1, "height": 1}]
+        elif field in ("video", "audio", "voice", "animation"):
+            result[field] = {"file_id": fid, "file_unique_id": fid, "file_name": f.filename,
+                             "mime_type": f.content_type, "file_size": size, "duration": 1}
         else:
             result["document"] = {"file_id": fid, "file_unique_id": fid, "file_name": f.filename,
                                   "mime_type": f.content_type, "file_size": size}

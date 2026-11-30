@@ -676,6 +676,10 @@
     <button class="ghost" id="rec-close" aria-label="Close">✕</button>
   </div>
   <div class="dlg-bd" style="max-height:75vh; overflow-y:auto;">
+    <div class="seg" id="rec-mode" role="group" aria-label="Connection type" style="margin-bottom:10px;" hidden>
+      <button type="button" id="rec-mode-mcp" aria-pressed="true">MCP (recommended)</button>
+      <button type="button" id="rec-mode-classic" aria-pressed="false">Shell helpers (classic)</button>
+    </div>
     <div id="rec-status"></div>
     <textarea readonly rows="16" class="txt mono" id="rec-prompt" style="font-size:12.5px;"></textarea>
     <div id="rec-admin-warn"></div>
@@ -2563,13 +2567,19 @@ $('nc-next').onclick = async () => {
 // ----------------- AGENT RECIPES DIALOG -----------------
 let activeRecipesLane = null;
 let activeRecipesLang = 'en';
+let activeRecipesMode = 'mcp';  // 'mcp' | 'classic'
+
+const mcpOn = () => sessionState?.mcpEnabled !== false;
 
 function openRecipesDialog(l) {
   activeRecipesLane = l;
   activeRecipesLang = 'en';
+  activeRecipesMode = mcpOn() ? 'mcp' : 'classic';
   renderRecipesDialog();
   $('recipes-dlg').showModal();
 }
+$('rec-mode-mcp').onclick = () => { activeRecipesMode = 'mcp'; renderRecipesDialog(); };
+$('rec-mode-classic').onclick = () => { activeRecipesMode = 'classic'; renderRecipesDialog(); };
 $('rec-close').onclick = () => $('recipes-dlg').close();
 $('rec-done').onclick = () => $('recipes-dlg').close();
 $('rec-lang-ru').onclick = () => { activeRecipesLang = 'ru'; renderRecipesDialog(); };
@@ -2588,13 +2598,19 @@ function renderRecipesDialog() {
 
   const statusBox = $('rec-status');
   const isMessenger = (l.transport === 'messenger');
-  if (l.defaultChatId) {
+  const mcp = mcpOn() && activeRecipesMode === 'mcp';
+  $('rec-mode').hidden = !mcpOn();
+  $('rec-mode-mcp').setAttribute('aria-pressed', String(mcp));
+  $('rec-mode-classic').setAttribute('aria-pressed', String(!mcp));
+  if (l.defaultChatId && mcp) {
+    statusBox.innerHTML = `<p class="help" style="margin:0 0 10px;">Copy and paste it into <b>Claude Code opened in the agent's project folder</b>. Claude connects the project to the hub with one command; the key goes to <span class="mono">~/.claude.json</span>, not into the project. The agent gets chat tools (read, send, files of any kind, ask the owner) and the chat rules from the hub. The key is inside, so send it only by DM.</p>`;
+  } else if (l.defaultChatId) {
     statusBox.innerHTML = `<p class="help" style="margin:0 0 10px;">Copy and paste it into <b>Claude Code opened in the agent's project folder</b>. Claude sets everything up, saves the instructions to CLAUDE.md (without the key) and posts “connected” to the chat. The key is inside, so send it only by DM.</p>`;
   } else {
     statusBox.innerHTML = `<p class="error" style="margin:0 0 10px;">⚠️ This lane is not bound to a chat yet, so it cannot post. Bind it to a chat first.</p>`;
   }
   $('rec-admin-warn').innerHTML = isMessenger ? '' : botAdminWarning(activeRecipesLang);
-  $('rec-prompt').value = promptText(laneBase, hubBase, activeRecipesLang, {
+  $('rec-prompt').value = (mcp ? mcpPromptText : promptText)(laneBase, hubBase, activeRecipesLang, {
     apiKey: l.apiKey, chatId: l.defaultChatId,
     bot: l.botUsername ? (isMessenger ? l.botUsername : '@' + l.botUsername) : '/' + l.slug,
     chatName: (chatNames[String(l.defaultChatId)] || ((l.seenChats || []).find(c => String(c.chatId) === String(l.defaultChatId)) || {}).title || (isMessenger && l.title ? l.title : '')),
@@ -2631,9 +2647,14 @@ function handoffText(l, lng) {
     curl -sS -H "X-Bridge-Token: $KEY" "$BASE/info"
   ${ru ? 'Управление автопилотом' : 'Manage autopilot'}:
     ./tg-autopilot.sh on | off | status`;
+  const mcpLine = (ru) => mcpOn() ? `${ru ? 'Проще всего — MCP: одна команда в папке проекта агента (потом перезапустить Claude Code)' : 'Easiest — MCP: one command in the agent\'s project folder (then restart Claude Code)'}:
+  ${mcpAddCommand(base, l.apiKey)}
+
+${ru ? 'Или напрямую через API' : 'Or the API directly'}:
+` : '';
   if (lng === 'ru') return `LaneHub для бота ${bot}.${rot ? ` Ключ обновлён ${dd} (старый больше не работает).` : ''}
 
-${rot ? 'Замени у себя две вещи' : 'Подключение'}:
+${mcpLine(true)}${rot ? 'Замени у себя две вещи' : 'Подключение'}:
   BASE = ${base}
   KEY  = ${l.apiKey}
 
@@ -2644,7 +2665,7 @@ ${cmds(true)}
 Ключ секретный, не публикуй его в чате.`;
   return `LaneHub for bot ${bot}.${rot ? ` Key rotated on ${dd} (the old one no longer works).` : ''}
 
-${rot ? 'Replace two things on your side' : 'Connection'}:
+${mcpLine(false)}${rot ? 'Replace two things on your side' : 'Connection'}:
   BASE = ${base}
   KEY  = ${l.apiKey}
 
@@ -2653,6 +2674,47 @@ ${cmds(false)}
 
 Note: the lane is bound to the team chat; another chat's chatId returns 403.
 The key is secret — never post it in the chat.`;
+}
+
+// The one command that connects an agent's project to its lane over MCP.
+function mcpAddCommand(base, key) {
+  return `claude mcp add --transport http --scope local lanehub ${base}/mcp --header "X-Bridge-Token: ${key}"`;
+}
+
+function mcpPromptText(base, hub, lng, opts = {}) {
+  const slug = base.split('/').pop();
+  const key = opts.apiKey || '<key>';
+  const bot = opts.bot || '/' + slug;
+  const app = 'https://github.com/grabbly/lanehub/releases/latest/download/LaneHubAutopilot.zip';
+  const cmd = mcpAddCommand(base, key);
+  if (lng === 'ru') return `Подключи этот проект к командному Telegram-чату через LaneHub (MCP). Один раз:
+
+1. Выполни в папке этого проекта (ключ секретный: команда кладёт его в ~/.claude.json, не в проект):
+${cmd}
+
+2. Ключ никуда больше не записывай: ни в CLAUDE.md, ни в файлы проекта. Если сервер lanehub уже был — сначала claude mcp remove lanehub -s local.
+
+3. Попроси меня перезапустить Claude Code в этой папке, чтобы появились инструменты lanehub.
+
+4. После перезапуска проверь: вызови lane_info, затем send_message «${bot} подключён».
+
+Кто ты в чате и правила чата хаб сообщает сам при подключении. Инструменты: read_chat, send_message, send_file (фото, видео, аудио, голосовые, GIF, документы), get_file, ask_operator, autopilot, send_secret, get_secret. Старые скрипты tg-*.sh не нужны.
+
+Автопилот (бот сам отвечает на упоминания, пока ты не за компьютером) на Mac работает через приложение LaneHub Autopilot в строке меню: ${app}`;
+  return `Connect this project to our team Telegram chat through LaneHub (MCP). Once:
+
+1. Run in this project folder (the key is secret: the command stores it in ~/.claude.json, not in the project):
+${cmd}
+
+2. Don't write the key anywhere else: not into CLAUDE.md, not into project files. If a lanehub server already exists, run claude mcp remove lanehub -s local first.
+
+3. Ask me to restart Claude Code in this folder so the lanehub tools load.
+
+4. After the restart, check: call lane_info, then send_message "${bot} connected".
+
+The hub tells you who you are in the chat and the chat rules when you connect. Tools: read_chat, send_message, send_file (photos, video, audio, voice notes, GIFs, documents), get_file, ask_operator, autopilot, send_secret, get_secret. The old tg-*.sh scripts are not needed.
+
+Autopilot (the bot answers mentions while you're away) runs on a Mac in the LaneHub Autopilot menu-bar app: ${app}`;
 }
 
 function promptText(base, hub, lng, opts = {}) {

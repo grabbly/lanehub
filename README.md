@@ -324,6 +324,7 @@ Russian overview: [docs/README.ru.md](docs/README.ru.md).
 | `HUB_WEBHOOK_CHECK_INTERVAL` | `300` | Seconds between webhook watchdog checks; `0` = off |
 | `HUB_WAKE_MAX_AGE_HOURS` | `24` | Older @mentions don't wake the agent (the owner is told instead); `0` = no limit |
 | `HUB_TELEGRAM_API` | `https://api.telegram.org` | Bot API origin (override for tests) |
+| `HUB_MCP` | `1` | MCP server for agents at `/{lane}/mcp` ([docs/API.md](docs/API.md#post-lanemcp--mcp-server-for-agents)); `0` turns it off |
 | `HUB_BOARDS` | `0` | `1` turns on the Boards module ([docs/BOARDS.md](docs/BOARDS.md)) |
 | `HUB_CARDS` | `0` | `1` turns on the Dev cards module ([docs/CARDS.md](docs/CARDS.md)) |
 | `HUB_STT_URL` | *(empty)* | Speech-to-text endpoint for voice messages (multipart `file` → JSON `text`): OpenAI `/v1/audio/transcriptions` or a self-hosted Whisper server; empty = off |

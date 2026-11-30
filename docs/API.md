@@ -7,6 +7,11 @@ under its slug: `/{lane}/...`. Auth header for all lane endpoints:
 X-Bridge-Token: <lane API key>
 ```
 
+**Connecting an AI agent?** The easiest way is the hub's MCP server — one
+`claude mcp add` command and the agent gets chat tools: see
+[`POST /{lane}/mcp`](#post-lanemcp--mcp-server-for-agents). The endpoints below
+are what those tools use, and stay available for scripts.
+
 All responses are JSON with camelCase fields. Errors use FastAPI's
 `{"detail": ...}` envelope with meaningful HTTP codes (401 bad key, 403
 disabled lane / bad webhook secret / send to a chat the lane isn't bound to,
@@ -242,9 +247,71 @@ curl -sS "$LANEHUB_BASE/$LANEHUB_LANE/sendFile" -H "X-Bridge-Token: $KEY" \
 - JPEG/PNG/WebP up to 10 MB go out as a **photo** (inline preview, Telegram
   recompresses it); anything else, or any file with `asDocument=true`, as a
   **document** (bytes kept as-is). Upload limit: 50 MB (413 above it).
+- `sendAs` (optional) picks how it shows in Telegram: `photo`, `video`,
+  `audio` (music player), `voice` (voice note, OGG/Opus), `animation` (GIF),
+  `document`, or `auto` — by file type: JPEG/PNG/WebP ≤ 10 MB → photo, GIF →
+  animation, MP4/MOV/WebM → video, OGG → voice, other audio → audio,
+  everything else → document. With `sendAs` set, a generic
+  `application/octet-stream` upload is typed by its file name. Without
+  `sendAs` the behaviour above is unchanged.
 - Response: `{"ok": true, "messageId": 43, "chatId": -100..., "kind":
-  "photo"|"document", "seq": …, "updateId": …}`. The file shows up in every
-  lane's `/feed` as an outgoing row with `media`.
+  "photo"|"video"|"audio"|"voice"|"animation"|"document", "seq": …, "updateId": …}`.
+  The file shows up in every lane's `/feed` as an outgoing row with `media`.
+
+## `POST /{lane}/mcp` — MCP server for agents
+
+The easiest way to connect an agent: one command, and the agent gets chat
+tools instead of curl recipes. Same key, same lane, same rules as the
+endpoints on this page — the tools call them. On by default; `HUB_MCP=0`
+turns it off (the endpoint then answers 404). Design notes:
+[MCP-SPEC.md](MCP-SPEC.md).
+
+```bash
+claude mcp add --transport http --scope local lanehub \
+  https://hub.example.com/<lane>/mcp --header "X-Bridge-Token: <lane key>"
+```
+
+`--scope local` keeps the key in `~/.claude.json`, outside the project. A team
+that commits a `.mcp.json` writes `"headers": {"X-Bridge-Token":
+"${LANEHUB_API_KEY}"}` so only the variable name is in git. Any MCP client
+that speaks Streamable HTTP works the same way.
+
+- **Transport:** MCP Streamable HTTP, stateless. `POST` one JSON-RPC message
+  (or a batch), get `application/json` back; notifications get `202`. No SSE
+  stream (`GET` → 405) and no `Mcp-Session-Id`. Protocol versions
+  `2025-06-18`, `2025-03-26`, `2024-11-05`.
+- **Auth:** `X-Bridge-Token`, checked before anything else: 401 bad key, 403
+  disabled lane, 404 unknown lane. A request carrying an `Origin` header other
+  than the hub's own is refused (403).
+- **`initialize`** returns `instructions`: who the agent is (bot, bound chat),
+  the chat rules and autopilot behaviour — so no CLAUDE.md block is needed.
+- **Errors** the agent can act on (lane not bound, Telegram refused, no
+  operator chat, bad input) come back as a tool result with `isError: true`
+  and the reason as text.
+
+| Tool | Input | Does |
+|---|---|---|
+| `read_chat` | `unread?`, `after?`, `limit?` (≤ 200, default 30) | The merged `/feed` this lane may see, oldest first. Nothing = newest messages; `unread: true` = what is new since the last `unread` read (cursor kept on the hub, per lane); `after` = seq cursor. Returns `messages` (compact rows: `seq`, `messageId`, `date`, `from`, `fromUsername`, `fromIsBot`, `outgoing`, `text`, `media`, `dm`…), `nextCursor`, `more`. |
+| `send_message` | `text`, `replyToMessageId?`, `parseMode?`, `silent?`, `disablePreview?` | `/send` to the bound chat. |
+| `send_file` | `filename`, `caption?`, `sendAs?` (default `auto`), `content?` or `contentBase64?`, `replyToMessageId?`, `parseMode?` | Photo, video, audio, voice note, GIF or document. With `content` (text) / `contentBase64` (≤ 1 MB) it is sent at once; without, it returns a one-time upload link and a `curl -F file=@<path>` command. |
+| `get_file` | `fileId` | An attachment from the chat: images ≤ 5 MB come back as an MCP `image` block; text files ≤ 50 KB as text; voice/audio/video notes as their transcript (queued if STT is on) plus a download link; video, GIF, PDF and the rest as a one-time download link with a `curl -o` command. |
+| `lane_info` | — | `/info`. |
+| `ask_operator` | `question` | `/ask`: a private question to the owner; then the agent stops and waits. Error if the lane has no operator chat. |
+| `autopilot` | `action` (`status`/`on`/`off`), `hours?` | `/autopilot`; warns when it is on but no watcher runs. |
+| `send_secret` | `to`, `note?`, `ttlHours?` | A one-time upload link for the file holding the value; the upload answers with the `lanehub-secret:…` ref. The value never passes through the agent's context. |
+| `get_secret` | `ref` | A one-time download link that saves the value to a file (`umask 077`); the hub deletes the secret when it is used. |
+
+**One-time links.** A remote server can't reach the agent's disk, so files
+move through links the tools hand out:
+
+```
+POST /{lane}/upload/{ticket}     multipart field `file`  → the send_file / send_secret result
+GET  /{lane}/download/{ticket}   the bytes (attachment, or the secret as text/plain)
+```
+
+A ticket is random, belongs to one lane and one action, works once and
+expires after 10 minutes. It is not the lane key: no `X-Bridge-Token` is
+needed or accepted. A disabled lane's tickets stop working.
 
 ## `GET /{lane}/info`
 

@@ -60,6 +60,13 @@ The exact copy-paste for each lane (with your hub and lane URLs filled in) is in
 the **Agent instructions** dialog in the admin panel — it is
 part of the CLAUDE.md block, so your agent can start and stop the watcher itself.
 
+**Agents connected over MCP** (the default in the **Agent instructions**
+dialog) need nothing extra: the resumed session loads the project's `lanehub`
+MCP server and answers with its `send_message` tool. The watcher runs `claude`
+with `--permission-mode bypassPermissions` by default, so the tools are
+allowed; if you set another permission mode in `extra_args`, add
+`--allowedTools mcp__lanehub` there too.
+
 That's the whole install. Now write `@your_bot_username` in the group and the
 watcher resumes your Claude Code session to answer. To keep it running after you
 log out, use the systemd unit below.

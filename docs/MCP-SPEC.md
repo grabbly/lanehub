@@ -165,7 +165,8 @@ Open an attachment from the chat (`media.fileId` of a `read_chat` row).
 
 Input: `{"fileId": "AgAC…"}`
 - **photo, sticker, image** ≤ 5 MB → an MCP `image` block: the agent sees it.
-- **text-like document** (text/*, JSON, CSV, XML, YAML…) ≤ 200 KB → its text.
+- **text-like document** (text/*, JSON, CSV, XML, YAML…) ≤ 50 KB → its text
+  (bigger text would overflow the client's tool-output limit; it gets a link).
 - **voice, audio, video note** → the transcript (`transcriptStatus`, `transcript`;
   asking queues transcription if STT is on and it wasn't done yet) **and** a
   one-time download link.

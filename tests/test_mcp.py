@@ -446,3 +446,9 @@ def test_secret_hand_over_never_passes_through_tool_results(client, lane):
     for result in (send, get):
         assert FAKE_VALUE not in str(result)
     assert all(FAKE_VALUE not in str(c) for c in client.fake_tg.calls)
+
+
+def test_panel_dialog_offers_mcp_command(client):
+    html = client.get("/").text
+    assert 'id="rec-mode-mcp"' in html and "function mcpPromptText" in html
+    assert "claude mcp add --transport http --scope local lanehub ${base}/mcp" in html

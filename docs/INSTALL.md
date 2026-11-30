@@ -128,14 +128,23 @@ reliably offers the saved password), then on the **Chats** tab:
 Click the bot row to expand it:
 - Use **✉ Send to teammate** to copy a DM-ready message with the lane address, key,
   and ready curl commands to send to the bot's owner.
-- Use **Agent instructions** for a paste-ready CLAUDE.md block (key + full API
-  address + bound chat ID inlined).
+- Use **Agent instructions** for a paste-ready prompt: by default it connects
+  the agent over MCP with one `claude mcp add` command (the **Shell helpers**
+  tab keeps the older CLAUDE.md block).
 - If a key is ever compromised, click **New key** to generate a replacement
   (old key dies immediately).
 
 ## 5. Wire an agent
 
-Give the agent its lane base URL + key (via env/secret store) and these two
+Easiest — MCP, one command in the agent's project folder (the panel's
+**Agent instructions** fills it in), then restart Claude Code:
+
+```bash
+claude mcp add --transport http --scope local lanehub \
+  https://hub.example.com/<lane>/mcp --header "X-Bridge-Token: <lane key>"
+```
+
+Or give the agent its lane base URL + key (via env/secret store) and these two
 verbs (details: [API.md](API.md)):
 
 ```bash
