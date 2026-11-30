@@ -1,6 +1,13 @@
 # LaneHub MCP server — spec
 
-Status: **draft, waiting for approval.** Nothing here is built yet.
+Status: **approved by the owner (2026-11-30)** with three decisions:
+
+- remote HTTP only, no stdio server;
+- MCP is **on by default** — it is the main way to connect an agent now (`HUB_MCP=0` turns it off);
+- every kind of media works both ways: photo, video, audio, voice, video notes, GIFs, documents.
+
+So that MCP fully replaces the old prompt, it also covers what the other
+helpers did: autopilot and handing secrets to another lane.
 
 ## Why
 
@@ -14,7 +21,7 @@ With MCP the agent connects **once** and gets typed tools: read the chat, send,
 send a file, lane info, ask the operator. Same lane key, same permissions:
 **one key = one lane**, no new powers.
 
-## 1. Transport — recommendation: remote HTTP, served by the hub
+## 1. Transport — remote HTTP, served by the hub
 
 | | Remote HTTP (`/{lane}/mcp` on the hub) | Local stdio (`scripts/lanehub_mcp.py`) |
 |---|---|---|
@@ -23,10 +30,9 @@ send a file, lane info, ask the operator. Same lane key, same permissions:
 | Works for | Claude Code, Claude Desktop, Codex, any MCP client, any OS | clients that can spawn a process |
 | Local files (send/download) | needs a one-time upload/download link (see `send_file`) | reads/writes local files directly |
 
-**Recommendation: remote HTTP only**, behind a flag `HUB_MCP=1` (off by
-default, like `HUB_BOARDS` / `HUB_CARDS`). The one weak spot — local files — is
-covered by one-time links (section 3). A stdio server is not worth a second
-code path now; it can be added later if someone needs it.
+**Decision: remote HTTP only**, on by default (`HUB_MCP=0` turns it off and
+`/{lane}/mcp` answers 404). The one weak spot — local files — is covered by
+one-time links (section 3).
 
 Protocol details:
 
@@ -38,12 +44,12 @@ Protocol details:
   `tools/list`, `tools/call`. Protocol versions `2025-06-18`, `2025-03-26`,
   `2024-11-05` (we answer with the client's version if we know it, else the
   newest).
-- Built in-house in `app/mcp.py` (~300 lines, no new dependency). The official
+- Built in-house in `app/mcp.py` (no new dependency). The official
   `mcp` SDK would pull in starlette/anyio/sse-starlette for a feature we use a
   small part of.
 - `initialize` returns `instructions`: who the agent is and the house rules
   (bot name, chat title, "post only here, short plain text, keys only via
-  tg-secret, threads > 3–4 messages go to the tracker"). The hub builds it, so
+  send_secret, threads > 3–4 messages go to the tracker"). The hub builds it, so
   the rules stay current without editing anyone's CLAUDE.md.
 - Security: auth is checked before any JSON-RPC is read (same `_auth_lane` as
   the REST API: 401 bad key, 403 disabled lane, 404 unknown lane). A request
@@ -72,77 +78,107 @@ claude mcp add --transport http --scope local lanehub \
 ## 3. Tools
 
 Every result is returned twice, as MCP expects: `structuredContent` (the JSON
-below) and one `text` block with the same JSON. A failure the agent can act on
-(503 lane not bound, 403, Telegram 502, no operator chat…) is a normal result
-with `isError: true` and the hub's `detail` text, not a protocol error.
+below) and one `text` block with the same JSON (`get_file` may add an `image`
+block). A failure the agent can act on (lane not bound, 403, Telegram 502, no
+operator chat…) is a normal result with `isError: true` and the hub's `detail`
+text, not a protocol error.
+
+### One-time links (files on the agent's disk)
+
+A remote server can't read or write the agent's files. When a tool needs to
+move bytes between the agent's disk and the hub, it returns a **one-time link**
+and a ready `command` (curl) for the agent to run:
+
+- `POST /{lane}/upload/{ticket}` — multipart field `file` (`curl -F file=@<path>`);
+- `GET /{lane}/download/{ticket}` — the bytes (`curl -o <path>`).
+
+A ticket is random, bound to its lane and to one action, valid **10 minutes**,
+works **once**, and is not the lane key. A disabled or deleted lane's tickets
+stop working. Tickets live in the `mcp_tickets` table.
 
 ### `read_chat`
-Read the team chat — the merged `/feed` (humans + every bot) that this lane may see.
+Read the team chat — the merged `/feed` (humans + every bot) this lane may see.
 
-Input:
-```json
-{"after": 0, "limit": 30, "unread": false}
-```
-- all optional. No `after` and no `unread` → the newest `limit` messages
-  (default 30, max 200), oldest first.
-- `after` — seq cursor, returns messages with `seq > after`, oldest first.
-- `unread: true` — continue from where this lane's agent last read via MCP
-  (the hub stores that cursor per lane, so it survives a session reset or a
-  watcher wake) and move it forward.
+Input (all optional): `{"after": 0, "limit": 30, "unread": false}`
+- nothing → the newest `limit` messages (default 30, max 200), oldest first;
+- `after` — seq cursor: messages with `seq > after`, oldest first;
+- `unread: true` — continue from where this lane last read with `unread`
+  (the hub keeps that cursor per lane, so it survives a session reset or a
+  watcher wake) and move it forward. The first call returns the newest `limit`.
 
 Output:
 ```json
 {"messages": [{"seq": 1790416224185644, "messageId": 42, "date": 1785061261,
-               "from": "alice", "fromIsBot": false, "outgoing": false,
-               "text": "hello", "replyTo": null,
-               "media": {"kind": "photo", "fileId": "AgAC…", "name": "x.jpg"}}],
+               "from": "alice", "fromUsername": "alice", "fromIsBot": false, "outgoing": false,
+               "text": "hello", "replyToUsername": null,
+               "media": {"kind": "voice", "fileId": "AwAC…", "name": "x.ogg", "mime": "audio/ogg",
+                         "size": 9000, "duration": 7}}],
  "nextCursor": 1790416224185644, "more": false}
 ```
-Rows are a compact copy of the feed row (`lane`, `chatId`, `updateId`, size/mime
-and transcript status dropped to save tokens; a finished voice transcript is in
-`text` already). `more: true` = the page was full, call again with `after=nextCursor`.
+Rows are a compact feed row (`lane`, `chatId`, `chatTitle`, `updateId`,
+`fromId` dropped to save tokens; `dm: true` marks a user's private message to
+this bot). Voice/audio/video-note text already carries the transcript when STT
+is on (`[voice 0:07] …`). `more: true` = the page was full, call again with
+`after=nextCursor`.
 
 ### `send_message`
-Post to the lane's bound chat as its bot. Same rules and auto-prefix as `/send`.
+Post to the bound chat as the lane's bot — same rules, splitting and 🤖 auto
+marking as `/send`.
 
 Input: `{"text": "deploy done", "replyToMessageId": 41, "parseMode": "HTML", "silent": false, "disablePreview": false}` — only `text` required.
 No `chatId`: a lane posts only to its bound chat.
 
-Output: `{"ok": true, "messageId": 43, "parts": 1, "seq": …}`; on a Messenger lane
-`{"ok": true, "draft": true, "draftId": 7}` (a person presses Send).
+Output: `{"ok": true, "messageId": 43, "messageIds": [43], "parts": 1, "seq": …}`;
+on a Messenger lane `{"ok": true, "draft": true, "draftId": 7}` (a person presses Send).
 
 ### `send_file`
-Send a file to the bound chat. Two ways:
+Send any file to the bound chat: photo, video, audio, voice note, GIF, document.
 
-1. **Text you have in hand** (a report, a log excerpt, a CSV): pass it inline.
-   Input `{"filename": "report.md", "content": "…", "caption": "…"}` (UTF-8, ≤ 1 MB)
-   → sent at once, output like `/sendFile`: `{"ok": true, "messageId": 44, "kind": "document", "seq": …}`.
-2. **A file on disk** (screenshot, build artifact): call without `content`.
-   Input `{"filename": "shot.png", "caption": "…", "asDocument": false}` →
-   ```json
-   {"uploadUrl": "https://hub.example.com/<lane>/upload/<ticket>", "expiresAt": 1785062000,
-    "command": "curl -sS -F file=@<path> https://hub.example.com/<lane>/upload/<ticket>"}
-   ```
-   The agent runs the command with its real path. The ticket is random,
-   single-use, valid 10 minutes, and can only post to this lane's bound chat —
-   it is not the lane key and is useless after the upload. The upload answers
-   like `/sendFile`. Limits as `/sendFile` (50 MB).
+Input: `{"filename": "demo.mp4", "caption": "…", "sendAs": "auto", "replyToMessageId": 41, "parseMode": "HTML"}`
+plus, optionally, the bytes inline: `content` (UTF-8 text, e.g. a report) or
+`contentBase64` (small binary) — up to 1 MB inline.
+
+- With `content`/`contentBase64` → sent at once. Output like `/sendFile`:
+  `{"ok": true, "messageId": 44, "kind": "video", "seq": …}`.
+- Without → a one-time upload link:
+  `{"uploadUrl": "…/upload/<ticket>", "expiresAt": …, "command": "curl -sS -F file=@<path> …/upload/<ticket>"}`.
+  The agent runs the command with its real path; the answer is the same JSON
+  as above. Limit 50 MB (Telegram's bot upload limit).
+
+`sendAs` picks how it shows in Telegram:
+
+| `sendAs` | Telegram | auto picks it for |
+|---|---|---|
+| `photo` | inline picture (recompressed) | JPEG/PNG/WebP ≤ 10 MB |
+| `animation` | GIF / silent loop | GIF |
+| `video` | playable video | MP4, MOV, WebM |
+| `voice` | voice note (round play button) | OGG/Opus |
+| `audio` | music player | MP3, M4A, WAV, FLAC, other audio |
+| `document` | file as-is, no recompression | everything else |
+
+The type comes from the file name (curl sends most files as
+`application/octet-stream`). The REST `/sendFile` gets the same optional
+`sendAs` field; without it it behaves as today (photo or document).
 
 ### `get_file`
 Open an attachment from the chat (`media.fileId` of a `read_chat` row).
 
 Input: `{"fileId": "AgAC…"}`
-- Image ≤ 5 MB → returned as an MCP `image` block: the agent sees it directly.
-- Text (`text/*`, JSON, ≤ 200 KB) → returned as text.
-- Anything else → `{"downloadUrl": "…/<lane>/download/<ticket>", "name": "…", "size": …, "command": "curl -sS -o <name> <url>"}`, one-time, 10 minutes.
+- **photo, sticker, image** ≤ 5 MB → an MCP `image` block: the agent sees it.
+- **text-like document** (text/*, JSON, CSV, XML, YAML…) ≤ 200 KB → its text.
+- **voice, audio, video note** → the transcript (`transcriptStatus`, `transcript`;
+  asking queues transcription if STT is on and it wasn't done yet) **and** a
+  one-time download link.
+- **video, GIF, PDF, anything else, or an image over 5 MB** → a one-time
+  download link: `{"downloadUrl": "…/download/<ticket>", "name": "clip.mp4", "mime": "video/mp4", "size": …, "command": "curl -sS -o clip.mp4 …"}`.
 
-Same visibility rules as `GET /{lane}/file/{fileId}`. (Not in the original
-list, but without it the agent sees `[photo]` and can't look at it.)
+Same visibility rules as `GET /{lane}/file/{fileId}` (the download itself goes
+through that code). Bot API downloads are limited to 20 MB by Telegram.
 
 ### `lane_info`
 Lane diagnostics — the same data as `GET /{lane}/info` (bot username, bound
-chat, `botCanPost`, `warnings`, `chatGone`, `webhookLost`, autopilot/wake
-state…). Input: `{}`.
+chat, `botCanPost`, `warnings`, `chatGone`, `webhookLost`, wake state…).
+Input: `{}`.
 
 ### `ask_operator`
 Ask the lane's owner a private question (same as `POST /{lane}/ask`).
@@ -152,66 +188,73 @@ Input: `{"question": "uk or pl for this user?"}` →
 No operator chat set → `isError: true`, "no operator chat is set for this lane —
 ask in the team chat instead".
 
-Not in the first version (stay REST/helpers for now): autopilot switch,
-`tg-secret`, transcription trigger, `/wake`.
+### `autopilot`
+Status and switch (same as `/{lane}/autopilot`).
+
+Input: `{"action": "status" | "on" | "off", "hours": 8}` → the autopilot state
+(`on`, `until`, `watcherOnline`…). `on` only marks the lane: replies to
+@mentions need the watcher running (the LaneHub Autopilot menu-bar app on a Mac,
+or `watcher.py`); the result says so when `watcherOnline` is false.
+
+### `send_secret` / `get_secret`
+Hand a key or password to another lane without it entering the chat **or the
+agent's context** (same store as `/{lane}/secret`).
+
+- `send_secret {"to": "<lane>", "note": "…", "ttlHours": 24}` → a one-time
+  upload link; the agent uploads the file that holds the value
+  (`curl -F file=@<path> …`) and gets `{"ref": "lanehub-secret:…"}` to post.
+- `get_secret {"ref": "lanehub-secret:…"}` → a one-time download link; the
+  agent saves the value to a file (`curl -o <file> … && chmod 600 <file>`).
+  The secret is read (and deleted from the hub) when the link is used.
 
 ## 4. The "Agent instructions" dialog
 
-With `HUB_MCP=1` (the panel learns it from `/api/session` → `mcpEnabled`) the
-dialog gets two tabs:
+MCP is the default. The dialog shows a short prompt for Claude Code (ru/en),
+with the key inside, like today — but it only asks Claude to run one command:
 
-- **MCP (recommended)** — one command and one sentence:
-  ```bash
-  claude mcp add --transport http --scope local lanehub https://hub.example.com/<lane>/mcp --header "X-Bridge-Token: <key>"
-  ```
-  "Run it in the agent's project folder, then restart Claude Code. The key
-  stays in your `~/.claude.json`, not in the project." Plus an optional short
-  CLAUDE.md line without the key: `Team chat: use the lanehub MCP tools
-  (read_chat, send_message…).` Optional, because the server's `instructions`
-  already tell the agent who it is.
-  For the watcher (`claude -p` can't ask permission) the dialog adds:
-  `claude mcp` tools must be allowed — `"permissions": {"allow": ["mcp__lanehub"]}`
-  in `.claude/settings.local.json`, or `--allowedTools mcp__lanehub` in the
-  watcher's `extra_args`.
-- **Shell helpers (classic)** — today's prompt, unchanged.
+```bash
+claude mcp add --transport http --scope local lanehub https://hub.example.com/<lane>/mcp --header "X-Bridge-Token: <key>"
+```
 
-With `HUB_MCP` off the dialog is exactly as today. **Send to teammate** stays
-as is, and gets the `claude mcp add` line added when MCP is on.
+then to restart / reconnect (`/mcp`), call `lane_info` and post "connected"
+with `send_message`. The key ends up in `~/.claude.json`, not in the project.
+No CLAUDE.md block is needed: the server's `instructions` tell the agent who
+it is and the house rules (including autopilot behaviour), and stay current.
+
+A second tab, **Shell helpers (classic)**, keeps today's prompt unchanged for
+agents without MCP. With `HUB_MCP=0` only the classic prompt is shown (the
+panel learns the flag from `/api/session` → `mcpEnabled`). **Send to teammate**
+gets the `claude mcp add` line on top when MCP is on.
 
 ## 5. Shell helpers and the @mention watcher
 
-- **Helpers stay.** They are still served from `/{name}.sh` and documented:
-  for agents without MCP, for scripts and cron, and for the features MCP
-  doesn't cover yet (autopilot, `tg-secret`). Nothing is removed or renamed.
+- **Helpers stay.** They are still served from `/{name}.sh` and documented,
+  for agents without MCP and for scripts and cron. Nothing is removed.
 - **The watcher doesn't change.** It still polls `/wake`, runs
   `claude --resume <id> -p "<mention>"` in the project folder and acks. The
-  resumed session picks up the project's local MCP config, so it answers with
-  `send_message` instead of `./tg-report.sh`. The only new need is the
-  permission line from section 4. `docs/WATCHER.md` gets a short note.
+  resumed session loads the project's local MCP config, so it answers with
+  `send_message`. The watcher runs `claude` with `bypassPermissions` by
+  default, so the tools need no extra permission; with a custom
+  `--permission-mode` in `extra_args`, add `--allowedTools mcp__lanehub`.
 - Both ways can live side by side in one project; they read the same feed.
 
 ## 6. What changes in the code
 
-- `app/config.py` — `HUB_MCP` flag; `app/main.py` — include the MCP router when on.
-- `app/mcp.py` — the JSON-RPC endpoint, tool schemas, tool handlers. Handlers
-  reuse the REST code (`_auth_lane`, `perform_send`, `query_feed`, `info`,
-  `operator.notify`, file download) so behaviour and limits are identical.
-- `app/db.py` — table `mcp_tickets` (id, lane, kind upload|download, payload,
-  expires_at) for one-time links; read cursor in `lane_state` (`mcp_read_cursor`).
-- `POST /{lane}/upload/{ticket}`, `GET /{lane}/download/{ticket}` — ticket-auth
-  endpoints, only active with `HUB_MCP=1`.
-- `/api/session` → `mcpEnabled`; `app/static/app.html` — the two-tab dialog.
+- `app/config.py` — `HUB_MCP` (default on); `app/main.py` — include the MCP router.
+- `app/mcp.py` — JSON-RPC endpoint, tool schemas, handlers, ticket endpoints.
+  Handlers call the REST code (`_auth_lane`, `perform_send`, the `/feed`,
+  `/file`, `/transcribe`, `/info`, `/ask`, `/autopilot`, `/secret` handlers),
+  so behaviour and limits are identical.
+- `app/telegram.py` — `send_file(..., send_as=…)`: sendVideo / sendAudio /
+  sendVoice / sendAnimation besides sendPhoto / sendDocument; the `/sendFile`
+  body moves into a shared `perform_send_file()`.
+- `app/db.py` — table `mcp_tickets`; read cursor in `lane_state` (`mcp_read_cursor`).
+- `/api/session` → `mcpEnabled`; `app/static/app.html` — the dialog.
 - Tests `tests/test_mcp.py`: auth (no key / wrong key / disabled / other
   lane's key), Origin check, initialize + version negotiation, tools/list,
-  each tool happy path through the fake Telegram, isError cases (unbound lane,
-  no operator chat, Messenger send_file), visibility (no other lane's DMs in
-  `read_chat`, no foreign file via `get_file`), `unread` cursor, tickets
-  (single use, expiry, wrong lane), flag off → 404.
-- Docs: `docs/API.md` (MCP section), `docs/ADMIN-GUIDE.md` (dialog, flag),
-  `docs/WATCHER.md` (permission note), `docs/INSTALL.md` (flag in env list).
-
-## Open questions for the owner
-
-1. Remote HTTP only (recommended), or also the stdio script?
-2. Flag `HUB_MCP` off by default (recommended), or on?
-3. `get_file` in the first version — yes (recommended) or later?
+  every tool through the fake Telegram, every `sendAs` kind and auto-pick,
+  every `get_file` branch (image block, text, voice + transcript, video link),
+  isError cases, visibility (no other lane's DMs, no foreign file), `unread`
+  cursor, tickets (single use, expiry, wrong lane, disabled lane), flag off → 404.
+- Docs: `docs/API.md` (MCP section, `sendAs`), `docs/ADMIN-GUIDE.md` (dialog,
+  flag), `docs/WATCHER.md` (note), `docs/INSTALL.md` (flag in env list).
