@@ -180,43 +180,44 @@ async def send(lane_slug: str, req: SendRequest, x_bridge_token: str = Header(de
                               req.disable_web_page_preview, req.disable_notification)
 
 
-@router.post("/{lane_slug}/sendFile")
-async def send_file(
-    lane_slug: str,
-    file: UploadFile = File(...),
-    caption: str | None = Form(default=None, max_length=1024),
-    chat_id: str | None = Form(default=None, alias="chatId"),
-    parse_mode: ParseMode | None = Form(default=None, alias="parseMode"),
-    reply_to_message_id: int | None = Form(default=None, alias="replyToMessageId"),
-    as_document: bool = Form(default=False, alias="asDocument"),
-    x_bridge_token: str = Header(default=""),
+SendAs = Literal["auto", "photo", "video", "audio", "voice", "animation", "document"]
+
+
+async def perform_send_file(
+    lane: dict,
+    name: str,
+    content: bytes,
+    mime: str | None,
+    caption: str | None = None,
+    chat_id: str | None = None,
+    parse_mode: str | None = None,
+    reply_to: int | None = None,
+    as_document: bool = False,
+    send_as: str | None = None,
 ) -> dict:
-    """Upload a file (screenshot, report, log…) to the lane's bound chat.
-    Images up to 10 MB go out as a photo, everything else as a document;
-    `asDocument=true` forces a document (no recompression)."""
-    lane = _auth_lane(lane_slug, x_bridge_token)
+    """Send a file to the lane's bound chat as its bot (REST /sendFile, the MCP
+    send_file tool and its one-time upload link all land here)."""
     target = bound_chat(lane, chat_id)
     if messenger.is_messenger(lane):
         raise HTTPException(status_code=501, detail="a Messenger lane can only send text (as a draft)")
-    content = await file.read(telegram.UPLOAD_MAX + 1)
     if not content:
         raise HTTPException(status_code=422, detail="empty file")
     if len(content) > telegram.UPLOAD_MAX:
         raise HTTPException(status_code=413, detail="file is larger than Telegram's 50 MB bot upload limit")
     now = int(time.time())
-    auto_until = int(db.get_lane_state(lane_slug, "auto_window_until") or 0)
+    auto_until = int(db.get_lane_state(lane["slug"], "auto_window_until") or 0)
     if auto_until > now:
         if caption:
             if not caption.startswith(AUTO_PREFIX):
                 caption = f"{AUTO_PREFIX}{caption}"[:1024]
         else:
             caption = AUTO_PREFIX.rstrip()
-    name = (file.filename or "file").rsplit("/", 1)[-1] or "file"
-    mime = file.content_type or "application/octet-stream"
+    name = (name or "file").rsplit("/", 1)[-1] or "file"
+    mime = telegram.guess_mime(name, mime) if send_as else (mime or "application/octet-stream")
     try:
         result = await telegram.send_file(
             lane["bot_token"], target, name, content, mime, caption=caption,
-            parse_mode=parse_mode, reply_to=reply_to_message_id, as_document=as_document,
+            parse_mode=parse_mode, reply_to=reply_to, as_document=as_document, send_as=send_as,
         )
     except telegram.TelegramError as exc:
         raise _send_failed(lane, exc)
@@ -231,6 +232,32 @@ async def send_file(
         "seq": row["seq"],
         "updateId": row["updateId"],
     }
+
+
+@router.post("/{lane_slug}/sendFile")
+async def send_file(
+    lane_slug: str,
+    file: UploadFile = File(...),
+    caption: str | None = Form(default=None, max_length=1024),
+    chat_id: str | None = Form(default=None, alias="chatId"),
+    parse_mode: ParseMode | None = Form(default=None, alias="parseMode"),
+    reply_to_message_id: int | None = Form(default=None, alias="replyToMessageId"),
+    as_document: bool = Form(default=False, alias="asDocument"),
+    send_as: SendAs | None = Form(default=None, alias="sendAs"),
+    x_bridge_token: str = Header(default=""),
+) -> dict:
+    """Upload a file (screenshot, report, log, video, voice…) to the lane's
+    bound chat. Without `sendAs`, images up to 10 MB go out as a photo and
+    everything else as a document; `sendAs` picks photo / video / audio /
+    voice / animation / document, or `auto` by file type. `asDocument=true`
+    forces a document (no recompression)."""
+    lane = _auth_lane(lane_slug, x_bridge_token)
+    bound_chat(lane, chat_id)  # 403/503 before reading a large body
+    content = await file.read(telegram.UPLOAD_MAX + 1)
+    return await perform_send_file(
+        lane, file.filename or "file", content, file.content_type, caption, chat_id,
+        parse_mode, reply_to_message_id, as_document, send_as,
+    )
 
 
 @router.get("/{lane_slug}/messages")

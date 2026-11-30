@@ -119,6 +119,14 @@ CREATE TABLE IF NOT EXISTS drafts (
     updated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_drafts ON drafts(lane_slug, status, id);
+CREATE TABLE IF NOT EXISTS mcp_tickets (
+    id TEXT PRIMARY KEY,
+    lane_slug TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_mcp_tickets_expires ON mcp_tickets(expires_at);
 """
 
 # Keep at most this many log lines per lane (a rolling watcher-activity buffer).
@@ -513,6 +521,41 @@ def take_secret(to_lane: str, sid: str) -> dict | None:
         if conn.execute("DELETE FROM secrets WHERE id = ? AND to_lane = ?", (sid, to_lane)).rowcount != 1:
             return None
     return dict(row)
+
+
+# --- MCP one-time links ----------------------------------------------------
+
+
+def create_ticket(lane_slug: str, kind: str, payload: dict, ttl_seconds: int) -> dict:
+    """A one-time link for the MCP server: lets the agent move bytes between
+    its own disk and the hub (upload a file, download an attachment or a
+    secret) without the lane key. Bound to one lane and one action."""
+    now = int(time.time())
+    tid = secrets.token_urlsafe(24)
+    with connect() as conn:
+        conn.execute("DELETE FROM mcp_tickets WHERE expires_at <= ?", (now,))
+        conn.execute(
+            "INSERT INTO mcp_tickets(id, lane_slug, kind, payload, expires_at) VALUES(?, ?, ?, ?, ?)",
+            (tid, lane_slug, kind, json.dumps(payload), now + ttl_seconds),
+        )
+    return {"id": tid, "expires_at": now + ttl_seconds}
+
+
+def take_ticket(lane_slug: str, tid: str, kind: str) -> dict | None:
+    """Use a ticket up: its payload, or None when it is unknown, expired,
+    already used, of another lane or meant for another action."""
+    now = int(time.time())
+    with connect() as conn:
+        conn.execute("DELETE FROM mcp_tickets WHERE expires_at <= ?", (now,))
+        row = conn.execute(
+            "SELECT payload FROM mcp_tickets WHERE id = ? AND lane_slug = ? AND kind = ?",
+            (tid, lane_slug, kind),
+        ).fetchone()
+        if not row:
+            return None
+        if conn.execute("DELETE FROM mcp_tickets WHERE id = ?", (tid,)).rowcount != 1:
+            return None
+    return json.loads(row["payload"])
 
 
 # --- messages ------------------------------------------------------------

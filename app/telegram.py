@@ -119,7 +119,7 @@ UPLOAD_MAX = 50 * 1024 * 1024
 
 async def tg_upload(bot_token: str, method: str, field: str, filename: str, content: bytes,
                     mime: str, data: dict, timeout: float = 120) -> Any:
-    """Multipart variant of tg_call for sendPhoto / sendDocument."""
+    """Multipart variant of tg_call for sendPhoto / sendDocument / sendVideo…"""
     url = f"{settings.telegram_api}/bot{bot_token}/{method}"
     form = {k: (json.dumps(v) if isinstance(v, (dict, list)) else str(v)) for k, v in data.items() if v is not None}
     try:
@@ -133,6 +133,60 @@ async def tg_upload(bot_token: str, method: str, field: str, filename: str, cont
     return body.get("result")
 
 
+# How a file can be shown in Telegram: the send method and its form field.
+SEND_AS = {
+    "photo": ("sendPhoto", "photo"),
+    "video": ("sendVideo", "video"),
+    "audio": ("sendAudio", "audio"),
+    "voice": ("sendVoice", "voice"),
+    "animation": ("sendAnimation", "animation"),
+    "document": ("sendDocument", "document"),
+}
+
+# File extension -> mime, for uploads that arrive as application/octet-stream
+# (curl -F labels most files that way). Checked before Python's mimetypes,
+# whose table differs between systems.
+_EXT_MIMES = {
+    "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp",
+    "gif": "image/gif", "heic": "image/heic",
+    "mp4": "video/mp4", "m4v": "video/mp4", "mov": "video/quicktime", "webm": "video/webm",
+    "mkv": "video/x-matroska", "avi": "video/x-msvideo",
+    "ogg": "audio/ogg", "oga": "audio/ogg", "opus": "audio/ogg", "mp3": "audio/mpeg",
+    "m4a": "audio/mp4", "aac": "audio/aac", "wav": "audio/wav", "flac": "audio/flac",
+    "pdf": "application/pdf", "txt": "text/plain", "md": "text/markdown", "csv": "text/csv",
+    "json": "application/json", "log": "text/plain", "html": "text/html", "xml": "application/xml",
+    "yaml": "application/yaml", "yml": "application/yaml", "zip": "application/zip",
+}
+
+
+def guess_mime(filename: str, given: str | None = None) -> str:
+    """The upload's real type: the client's label unless it is the generic
+    octet-stream, else by file extension."""
+    if given and given.split(";")[0].strip() not in ("", "application/octet-stream"):
+        return given.split(";")[0].strip()
+    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    if ext in _EXT_MIMES:
+        return _EXT_MIMES[ext]
+    import mimetypes
+
+    return mimetypes.guess_type(filename)[0] or "application/octet-stream"
+
+
+def auto_send_as(mime: str, size: int) -> str:
+    """The natural Telegram form for a file of this type."""
+    if mime in PHOTO_MIMES and size <= PHOTO_MAX:
+        return "photo"
+    if mime == "image/gif":
+        return "animation"
+    if mime in ("video/mp4", "video/quicktime", "video/webm"):
+        return "video"
+    if mime == "audio/ogg":
+        return "voice"
+    if mime.startswith("audio/"):
+        return "audio"
+    return "document"
+
+
 async def send_file(
     bot_token: str,
     chat_id: str,
@@ -143,11 +197,21 @@ async def send_file(
     parse_mode: str | None = None,
     reply_to: int | None = None,
     as_document: bool = False,
+    send_as: str | None = None,
 ) -> dict:
-    """Upload a file: small images via sendPhoto (inline preview), everything
-    else — or anything when `as_document` — via sendDocument."""
-    photo = not as_document and mime in PHOTO_MIMES and len(content) <= PHOTO_MAX
-    method, field = ("sendPhoto", "photo") if photo else ("sendDocument", "document")
+    """Upload a file. `send_as` picks the Telegram form (photo / video / audio /
+    voice / animation / document, or "auto" by type). Without it — the
+    original /sendFile behaviour — small images go via sendPhoto (inline
+    preview) and everything else via sendDocument. `as_document` wins over both."""
+    if as_document:
+        kind = "document"
+    elif send_as in SEND_AS:
+        kind = send_as
+    elif send_as == "auto":
+        kind = auto_send_as(mime, len(content))
+    else:
+        kind = "photo" if mime in PHOTO_MIMES and len(content) <= PHOTO_MAX else "document"
+    method, field = SEND_AS[kind]
     data: dict[str, Any] = {"chat_id": chat_id, "caption": caption or None, "parse_mode": parse_mode}
     if reply_to:
         data["reply_parameters"] = {"message_id": reply_to, "allow_sending_without_reply": True}

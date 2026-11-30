@@ -69,6 +69,12 @@ class Settings:
         default_factory=lambda: _env("HUB_CARDS").lower() in ("1", "true")
     )
 
+    # MCP server for agents at /{lane}/mcp (the main way to connect an agent).
+    # On unless HUB_MCP is "0", "false" or "off".
+    mcp_enabled: bool = field(
+        default_factory=lambda: _env("HUB_MCP", "1").lower() not in ("0", "false", "off", "no")
+    )
+
     # Speech-to-text endpoint (multipart POST, field `file`, JSON reply with
     # `text`), e.g. https://api.openai.com/v1/audio/transcriptions or a
     # self-hosted Whisper server. Empty = voice messages are not transcribed.

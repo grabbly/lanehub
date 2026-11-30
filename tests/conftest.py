@@ -33,6 +33,9 @@ class FakeTG:
             msg["caption"] = data["caption"]
         if field == "photo":
             msg["photo"] = [{"file_id": "PHOTOfid", "file_unique_id": "pu", "file_size": len(content), "width": 10}]
+        elif field in ("video", "audio", "voice", "animation"):
+            msg[field] = {"file_id": f"{field.upper()}fid", "file_unique_id": f"{field[:2]}u",
+                          "mime_type": mime, "file_size": len(content), "duration": 3}
         else:
             msg["document"] = {"file_id": "DOCfid", "file_unique_id": "du", "file_name": filename,
                                "mime_type": mime, "file_size": len(content)}

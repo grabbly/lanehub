@@ -115,6 +115,10 @@ def create_app() -> FastAPI:
 
         app.include_router(cards_admin_router)
         app.include_router(cards_agent_router)
+    if settings.mcp_enabled:
+        from .mcp import router as mcp_router
+
+        app.include_router(mcp_router)
     app.include_router(bridge_router)
     return app
 
