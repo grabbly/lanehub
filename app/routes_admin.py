@@ -18,7 +18,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from . import db, messenger, telegram
+from . import db, meet, messenger, telegram
 from .autopilot import get_autopilot_state, set_autopilot_off
 from .config import settings
 from .routes_bridge import _receiver_url, perform_send
@@ -81,7 +81,8 @@ def _lane_view(lane: dict) -> dict:
         "keyRotatedAt": int(db.get_lane_state(lane["slug"], "key_rotated_at") or 0) or None,
         "deliveryMode": mode,
         "operatorChatId": db.get_lane_state(lane["slug"], "operator_chat_id") or "",
-        "webhookUrl": _receiver_url(lane) if mode == "webhook" and not messenger.is_messenger(lane) else None,
+        "webhookUrl": (_receiver_url(lane) if mode == "webhook" and not messenger.is_messenger(lane)
+                       and not meet.is_meet(lane) else None),
         "polling": runtime.polling(lane["slug"]),
         "webhookLost": webhook_lost(lane["slug"]),  # {url, since} while updates go elsewhere
         "chatGone": chat_gone(lane["slug"]),  # {error, since} while Telegram says the chat is gone
@@ -136,7 +137,9 @@ class LaneCreate(BaseModel):
     # 'messenger' = a Facebook Messenger group read by the browser extension:
     # no bot token; `botName` is the bot account's name as Messenger shows it,
     # `defaultChatId` the thread id or its messenger.com/t/<id> URL.
-    transport: Literal["telegram", "messenger"] = "telegram"
+    # 'meet' = live Google Meet captions read by the browser extension
+    # (HUB_MEET=1): no bot token, no chat to bind — the lane gets its own.
+    transport: Literal["telegram", "messenger", "meet"] = "telegram"
     bot_name: str = Field(default="", alias="botName", max_length=100)
 
     model_config = {"populate_by_name": True}
@@ -306,6 +309,8 @@ async def lanes_create(req: LaneCreate, hub_session: str | None = Cookie(default
             raise HTTPException(status_code=409, detail="lane already exists")
     if req.transport == "messenger":
         return _create_messenger_lane(slug, req)
+    if req.transport == "meet":
+        return _create_meet_lane(slug, req)
     token = _bot_token_of(req.bot_token, req.from_lane)
     me = await _get_me_or_422(token)
     if not slug:
@@ -357,6 +362,24 @@ def _create_messenger_lane(slug: str, req: LaneCreate) -> dict:
     return _lane_view(lane)
 
 
+def _create_meet_lane(slug: str, req: LaneCreate) -> dict:
+    if not settings.meet_enabled:
+        raise HTTPException(status_code=422, detail="Meet lanes are off on this hub (HUB_MEET=1 turns them on)")
+    if not slug:
+        slug = "meet"
+        if db.get_lane(slug):
+            raise HTTPException(status_code=409, detail="lane 'meet' already exists — pick a slug")
+    lane = db.create_lane(
+        slug=slug,
+        title=req.title.strip() or "Google Meet",
+        bot_token=meet.placeholder_token(slug),
+        bot_username=req.bot_name.strip() or "Meet",
+        default_chat_id=meet.pseudo_chat_id(slug),
+        transport="meet",
+    )
+    return _lane_view(lane)
+
+
 @router.patch("/lanes/{slug}")
 async def lanes_update(slug: str, req: LaneUpdate, hub_session: str | None = Cookie(default=None)) -> dict:
     require_admin(hub_session)
@@ -380,6 +403,12 @@ async def lanes_update(slug: str, req: LaneUpdate, hub_session: str | None = Coo
                 status_code=422,
                 detail="autopilot can only be switched on from the bot's computer",
             )
+    if meet.is_meet(lane):
+        if req.bot_token is not None or req.receive_mode is not None or req.default_chat_id is not None:
+            raise HTTPException(status_code=422, detail="a Meet lane has no bot token, webhook or chat to bind")
+        if req.bot_name is not None and req.bot_name.strip():
+            fields["bot_username"] = req.bot_name.strip()
+        return _lane_view(db.update_lane(slug, fields) or lane)
     if messenger.is_messenger(lane):
         if req.bot_token is not None or req.receive_mode is not None:
             raise HTTPException(status_code=422, detail="a Messenger lane has no bot token or webhook")
@@ -453,8 +482,8 @@ async def lanes_webhook_info(slug: str, hub_session: str | None = Cookie(default
     lane = db.get_lane(slug)
     if not lane:
         raise HTTPException(status_code=404, detail="unknown lane")
-    if messenger.is_messenger(lane):
-        raise HTTPException(status_code=422, detail="a Messenger lane has no webhook")
+    if messenger.is_messenger(lane) or meet.is_meet(lane):
+        raise HTTPException(status_code=422, detail=f"a {lane['transport'].capitalize()} lane has no webhook")
     try:
         return await telegram.get_webhook_info(lane["bot_token"])
     except telegram.TelegramError as exc:

@@ -115,6 +115,10 @@ def create_app() -> FastAPI:
 
         app.include_router(cards_admin_router)
         app.include_router(cards_agent_router)
+    if settings.meet_enabled:
+        from .meet import router as meet_router
+
+        app.include_router(meet_router)
     if settings.mcp_enabled:
         from .mcp import router as mcp_router
 

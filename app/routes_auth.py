@@ -66,5 +66,6 @@ async def session(hub_session: str | None = Cookie(default=None)) -> dict:
         "boardsEnabled": settings.boards_enabled,
         "cardsEnabled": settings.cards_enabled,
         "mcpEnabled": settings.mcp_enabled,
+        "meetEnabled": settings.meet_enabled,
         "sttEnabled": settings.stt_enabled,
     }

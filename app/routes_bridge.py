@@ -26,7 +26,7 @@ from fastapi import APIRouter, File, Form, Header, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from . import db, messenger, operator, telegram
+from . import db, meet, messenger, operator, telegram
 from .autopilot import (
     AUTO_PREFIX,
     get_autopilot_state,
@@ -135,6 +135,11 @@ async def perform_send(
     A Messenger lane can't post by itself: the text becomes a draft that the
     browser extension types into the chat, and a person sends it."""
     target = bound_chat(lane, chat_id)
+    if meet.is_meet(lane):
+        # a hint for the operator's corner panel in the Meet tab; never reaches the call
+        hint = db.create_draft(lane["slug"], text)
+        return {"ok": True, "hint": True, "draftId": hint["id"], "messageId": None, "messageIds": [],
+                "chatId": int(target), "parts": 1, "seq": None, "updateId": None}
     if messenger.is_messenger(lane):
         draft = db.create_draft(lane["slug"], text)
         return {"ok": True, "draft": True, "draftId": draft["id"], "messageId": None, "messageIds": [],
@@ -200,6 +205,8 @@ async def perform_send_file(
     target = bound_chat(lane, chat_id)
     if messenger.is_messenger(lane):
         raise HTTPException(status_code=501, detail="a Messenger lane can only send text (as a draft)")
+    if meet.is_meet(lane):
+        raise HTTPException(status_code=501, detail="a Meet lane only takes text hints for the operator")
     if not content:
         raise HTTPException(status_code=422, detail="empty file")
     if len(content) > telegram.UPLOAD_MAX:
@@ -452,6 +459,8 @@ def _scan_mention(lane: dict, cursor: int) -> tuple[dict | None, list[dict]]:
         # with the bot's receiver lane.)
         bound = (lane.get("default_chat_id") or "").strip()
         candidates = [r for r in scanned if str(r.get("chatId")) == bound]
+    if meet.is_meet(lane):
+        candidates = []  # a call never wakes anyone: the assistant reads the feed itself
     for r in candidates:
         if is_autopilot_command(r.get("text") or "") or r.get("history"):
             continue
@@ -763,6 +772,8 @@ async def info(lane_slug: str, x_bridge_token: str = Header(default="")) -> dict
     lane = _auth_lane(lane_slug, x_bridge_token)
     if messenger.is_messenger(lane):
         return _messenger_info(lane)
+    if meet.is_meet(lane):
+        return meet.info(lane)
     mode = settings.resolved_delivery_mode()
     chat_type = await _chat_type(lane)
     lost = webhook_lost(lane_slug)

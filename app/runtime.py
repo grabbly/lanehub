@@ -27,7 +27,7 @@ import json
 import logging
 import time
 
-from . import db, messenger, operator, telegram
+from . import db, meet, messenger, operator, telegram
 from .autopilot import autopilot_check_pass, handle_incoming_update_commands
 from .config import settings
 
@@ -222,7 +222,7 @@ class LaneRuntime:
 
         Returns a warning string when something needs the operator's attention
         (the lane rows themselves are already saved) so callers can surface it."""
-        if messenger.is_messenger_token(bot_token):
+        if messenger.is_messenger_token(bot_token) or meet.is_meet_token(bot_token):
             return None  # the browser extension delivers, nothing to set up
         lanes = db.bot_lanes(bot_token)
         for slug in [*(lane["slug"] for lane in lanes), *released]:
@@ -289,7 +289,7 @@ class LaneRuntime:
         none left, only a webhook that is ours is removed — never another
         system's."""
         self._stop_poller(lane["slug"])
-        if messenger.is_messenger(lane):
+        if messenger.is_messenger(lane) or meet.is_meet(lane):
             return
         if db.bot_lanes(lane["bot_token"]):
             await self.sync_bot(lane["bot_token"], released=(lane["slug"],))
@@ -366,7 +366,7 @@ class LaneRuntime:
                 LOG.warning("lane %s: getWebhookInfo failed: %s", lane["slug"], exc)
 
     async def check_bot(self, bot_token: str) -> None:
-        if messenger.is_messenger_token(bot_token):
+        if messenger.is_messenger_token(bot_token) or meet.is_meet_token(bot_token):
             return
         receiver = self.receiver(bot_token)
         if receiver is None:  # send-only or disabled: the hub doesn't receive for it

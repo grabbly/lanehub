@@ -69,6 +69,14 @@ class Settings:
         default_factory=lambda: _env("HUB_CARDS").lower() in ("1", "true")
     )
 
+    # Meet lanes: live Google Meet captions read by the browser extension
+    # (HUB_MEET="1" or "true"; app/meet.py). Call lines older than
+    # HUB_MEET_KEEP_DAYS are deleted (0 = keep all).
+    meet_enabled: bool = field(
+        default_factory=lambda: _env("HUB_MEET").lower() in ("1", "true")
+    )
+    meet_keep_days: int = field(default_factory=lambda: int(_env("HUB_MEET_KEEP_DAYS", "30") or 30))
+
     # MCP server for agents at /{lane}/mcp (the main way to connect an agent).
     # On unless HUB_MCP is "0", "false" or "off".
     mcp_enabled: bool = field(

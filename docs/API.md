@@ -512,6 +512,37 @@ POST /{lane}/messenger/drafts/{id}       {"status": "filled|sent|dismissed"}  (4
 Create a Messenger lane in the admin panel, or with
 `POST /admin/api/lanes {"transport": "messenger", "botName": "<account name>", "defaultChatId": "<messenger.com/t/… link>"}`.
 
+## Meet lanes — live Google Meet captions (`HUB_MEET=1`)
+
+A Meet lane carries the live captions of the operator's Google Meet calls, read by the browser
+extension ([MEET.md](MEET.md)). It has no bot and no chat to bind: the hub gives it a chat id of
+its own (negative, unique per lane), so `/feed`, `/messages`, `/info` and the MCP tools work as
+usual. Each caption line is a message: `from` = the speaker, `fromUsername: "you"` = the operator,
+`chatTitle` = `Meet <code> · <title>`. `[meeting started]` / `[meeting ended]` rows (`fromIsBot:
+true`) mark a call. A call never wakes the watcher.
+
+`/send` on a Meet lane is a **hint**: it never reaches the call. It answers `{"ok": true, "hint":
+true, "draftId": …}` and waits in the queue below until the extension shows it in the operator's
+panel in the Meet tab. `/sendFile` answers 501.
+
+Extension endpoints (lane key in `X-Bridge-Token`; 400 on a lane that is not a Meet lane):
+
+- `GET /{lane}/meet/status` — `{lane, transport: "meet", title, current: {meeting, title, since} | null,
+  lastLineAt, extensionSeen, openHints, storedMessages, keepDays}`.
+- `POST /{lane}/meet/ingest` — `{"meeting": "abc-defg-hij", "title": "…", "lines": [{"id", "from",
+  "text", "date"?, "own"?}]}` (up to 500 lines, text up to 4000 chars) → `{ok, new}`. The same `id`
+  again updates its line in place. 422 when `meeting` is not a Meet code.
+- `POST /{lane}/meet/event` — `{"meeting", "kind": "start" | "end", "title"?}`. A start of the call
+  that is already current (a page reload) adds nothing; a new call closes the hints left from the
+  last one.
+- `GET /{lane}/meet/hints` — open hints, oldest first: `pending` (not on screen yet) or `filled`
+  (shown).
+- `POST /{lane}/meet/hints/{id}` — `{"status": "shown" | "dismissed"}` (404 unknown, 409 closed).
+
+Lines older than `HUB_MEET_KEEP_DAYS` (default 30) are deleted. Create a Meet lane in the admin
+panel (**＋ Google Meet**) or with `POST /admin/api/lanes {"transport": "meet", "title": "…"}`
+(slug `meet` unless one is given).
+
 ## Global
 
 - `GET /health` → `{"status": "ok"}` (no auth; for monitoring/healthchecks)

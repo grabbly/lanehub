@@ -455,6 +455,7 @@
       <span class="spacer"></span>
       <button class="btn primary" id="new-chat-btn">＋ New chat</button>
       <button class="btn" id="new-messenger-btn">＋ Messenger group</button>
+      <button class="btn" id="new-meet-btn" hidden title="Live captions of your Google Meet calls, read by the LaneHub browser extension">＋ Google Meet</button>
       <p class="sub">Each Telegram group gets its own block. Bots inside it post only there.</p>
     </div>
     <div id="chats"></div>
@@ -1298,7 +1299,7 @@ $('theme-btn').onclick = () => {
 function getDistinctBots() {
   const map = new Map();
   lanes.forEach(l => {
-    if (l.transport === 'messenger') return;
+    if (l.transport === 'messenger' || l.transport === 'meet') return;
     const k = (l.botUsername || l.slug).toLowerCase();
     if (!map.has(k)) {
       map.set(k, {
@@ -1324,6 +1325,7 @@ function getDistinctBots() {
 function renderChatsTab() {
   const box = $('chats');
   box.innerHTML = '';
+  $('new-meet-btn').hidden = !sessionState?.meetEnabled;
 
   const titleOf = {};
   lanes.forEach(l => {
@@ -1419,8 +1421,9 @@ function createChatSection(chatId, chatTitle, groupLanes, titleOf) {
   sec.className = 'chat';
   sec.style.marginBottom = '16px';
   const cColor = colorFor(chatId);
-  const isMessenger = groupLanes.some(l => l.transport === 'messenger');
-  const cIni = getInitials(chatTitle, isMessenger ? 'MS' : 'TG');
+  const isMeet = groupLanes.some(l => l.transport === 'meet');
+  const isMessenger = isMeet || groupLanes.some(l => l.transport === 'messenger');
+  const cIni = getInitials(chatTitle, isMeet ? 'GM' : isMessenger ? 'MS' : 'TG');
   sec.style.setProperty('--cc', cColor);
 
   const boardBtnHtml = (sessionState && sessionState.boardsEnabled)
@@ -1437,7 +1440,7 @@ function createChatSection(chatId, chatTitle, groupLanes, titleOf) {
     <div class="chat-hd">
       <span class="chat-ava" style="--av:${cColor}">${cIni}</span>
       <div class="chat-meta">
-        <div class="chat-name">${esc(chatTitle)}${isMessenger ? ' <span class="pill" style="vertical-align:middle; font-size:11px; margin-left:4px;">Messenger</span>' : ''} <button class="ghost rename-btn" data-rename-chat="${esc(chatId)}" title="Rename this chat in the panel" aria-label="Rename chat">✎</button></div>
+        <div class="chat-name">${esc(chatTitle)}${isMessenger ? ` <span class="pill" style="vertical-align:middle; font-size:11px; margin-left:4px;">${isMeet ? 'Google Meet' : 'Messenger'}</span>` : ''} <button class="ghost rename-btn" data-rename-chat="${esc(chatId)}" title="Rename this chat in the panel" aria-label="Rename chat">✎</button></div>
         <div class="rename-box" data-rename-box="${esc(chatId)}" hidden>
           <input class="txt" style="max-width:260px; padding:4px 8px;" value="${esc(chatNames[String(chatId)] || chatTitle)}" maxlength="80" data-rename-input>
           <button class="btn sm primary" data-rename-save="${esc(chatId)}">Save</button>
@@ -1470,21 +1473,22 @@ function createLaneRow(l, chatId, titleOf, isUnboundBlock) {
   const isOpen = (openLaneSlug === l.slug);
   rowWrap.className = 'bot' + (isOpen ? ' open' : '');
 
-  const isMessenger = (l.transport === 'messenger');
+  const isMeet = (l.transport === 'meet');
+  const isMessenger = isMeet || (l.transport === 'messenger');
   const bUser = isMessenger ? (l.botUsername || l.slug) : (l.botUsername ? '@' + l.botUsername : l.slug);
   const bColor = colorFor(l.botUsername || l.slug);
-  const bIni = getInitials(bUser, isMessenger ? 'MS' : 'BT');
+  const bIni = getInitials(bUser, isMeet ? 'GM' : isMessenger ? 'MS' : 'BT');
 
   const recvPill = l.receiveMode === 'hub'
     ? '<span class="pill ok">reads &amp; posts</span>'
     : '<span class="pill">posts only</span>';
-  const messengerPill = '<span class="pill">Messenger</span>';
+  const messengerPill = isMeet ? '<span class="pill">Google Meet</span>' : '<span class="pill">Messenger</span>';
   const statusPill = !l.enabled ? '<span class="pill warn">paused</span>'
     : isMessenger ? messengerPill
     : l.chatGone ? '<span class="pill danger" title="Telegram says this chat is gone or the bot was removed">chat gone</span>'
     : l.webhookLost ? '<span class="pill danger" title="Telegram delivers this bot\'s updates somewhere else">updates go elsewhere</span>'
     : recvPill;
-  const extraPill = (isMessenger && !l.enabled) ? '<span class="pill">Messenger</span> '
+  const extraPill = (isMessenger && !l.enabled) ? messengerPill + ' '
     : (l.enabled && l.chatGone && l.webhookLost) ? '<span class="pill danger" title="Telegram delivers this bot\'s updates somewhere else">updates go elsewhere</span> '
     : '';
   const autoPill = l.autopilot?.on ? '<span class="pill ok">🤖 autopilot</span>' : '';
@@ -1513,12 +1517,26 @@ function createLaneRow(l, chatId, titleOf, isUnboundBlock) {
 function createLaneDetailHTML(l, chatId, titleOf, isUnboundBlock) {
   const baseUrl = (sessionState?.publicBaseUrl || location.origin).replace(/\/+$/, '');
   const laneUrl = `${baseUrl}/${l.slug}`;
-  const isMessenger = (l.transport === 'messenger');
+  const isMeet = (l.transport === 'meet');
+  const isMessenger = isMeet || (l.transport === 'messenger');
   const bUser = isMessenger ? (l.botUsername || l.slug) : (l.botUsername ? '@' + l.botUsername : l.slug);
 
   let middleKvHtml = '';
 
-  if (isMessenger) {
+  if (isMeet) {
+    middleKvHtml = `
+      <span>Transport</span>
+      <span class="inline">
+        <span class="pill">Google Meet</span>
+        <span class="help">Live captions of your calls, read by the LaneHub browser extension (extensions/messenger/README.md → Google Meet). Hints sent to this lane show only in your panel in the Meet tab.</span>
+      </span>
+
+      <span>Name</span>
+      <span class="inline">
+        <input class="txt" style="max-width:220px; padding:4px 8px;" value="${esc(l.title || '')}" maxlength="80" placeholder="e.g. My calls" data-lane-title>
+        <button class="btn sm" data-act="save-title">Save</button>
+      </span>`;
+  } else if (isMessenger) {
     const threadUrl = l.defaultChatId ? `https://www.messenger.com/t/${l.defaultChatId}` : '';
     middleKvHtml = `
       <span>Transport</span>
@@ -2345,6 +2363,22 @@ function openMessengerLaneDialog() {
 }
 
 $('new-messenger-btn').onclick = () => openMessengerLaneDialog();
+$('new-meet-btn').onclick = async () => {
+  const ok = await confirmDlg({
+    title: 'Add Google Meet',
+    message: 'A lane for the live captions of your Google Meet calls. The LaneHub browser extension reads the captions you turn on in Meet; an assistant session reads them and sends hints that only you see in the Meet tab. Tell the people on the call that you take AI notes.',
+    confirmText: 'Add',
+  });
+  if (!ok) return;
+  try {
+    const res = await api('/admin/api/lanes', { method: 'POST', body: JSON.stringify({ transport: 'meet' }) });
+    openLaneSlug = res.slug;
+    toast('Google Meet lane added');
+    await loadLanes();
+  } catch (err) {
+    await alertDlg({ title: 'Could not add', message: err.message });
+  }
+};
 $('ml-close').onclick = () => $('messenger-lane-dlg').close();
 $('ml-cancel').onclick = () => $('messenger-lane-dlg').close();
 

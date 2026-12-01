@@ -327,6 +327,8 @@ Russian overview: [docs/README.ru.md](docs/README.ru.md).
 | `HUB_MCP` | `1` | MCP server for agents at `/{lane}/mcp` ([docs/API.md](docs/API.md#post-lanemcp--mcp-server-for-agents)); `0` turns it off |
 | `HUB_BOARDS` | `0` | `1` turns on the Boards module ([docs/BOARDS.md](docs/BOARDS.md)) |
 | `HUB_CARDS` | `0` | `1` turns on the Dev cards module ([docs/CARDS.md](docs/CARDS.md)) |
+| `HUB_MEET` | `0` | `1` turns on Meet lanes: live Google Meet captions and private hints ([docs/MEET.md](docs/MEET.md)) |
+| `HUB_MEET_KEEP_DAYS` | `30` | Call lines of Meet lanes older than this are deleted; `0` = keep all |
 | `HUB_STT_URL` | *(empty)* | Speech-to-text endpoint for voice messages (multipart `file` → JSON `text`): OpenAI `/v1/audio/transcriptions` or a self-hosted Whisper server; empty = off |
 | `HUB_STT_KEY` | *(empty)* | Optional key, sent as `Authorization: Bearer` |
 | `HUB_STT_KEY_HEADER` | `Authorization` | Header for the key: `Authorization` sends `Bearer <key>`, any other name (e.g. `X-API-Key`) sends the bare key |
