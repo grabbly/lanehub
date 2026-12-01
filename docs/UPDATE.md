@@ -76,6 +76,30 @@ itself and silently takes every update away from the new hub. So:
 
 ## Version-specific notes
 
+### 0.19.0 — MCP, buttons, Meet lanes
+
+Back up `data/hub.db` first, as always. New columns and a table are added on
+start; nothing to migrate by hand.
+
+**MCP is on by default.** After the update every lane also answers at
+`/{lane}/mcp`, with the same lane key as the REST API: it opens nothing the key
+did not open before. If you don't want it, set `HUB_MCP=0` in `.env` and
+recreate the container. Agents already set up keep working unchanged; to move
+one to MCP, copy the command from the lane's **Agent instructions → MCP** tab.
+
+**Buttons** need nothing until you use them. A lane that should receive presses
+gets a **Button webhook** in its card (More settings); the secret is shown once
+when you save it, so copy it right away (**New secret** makes another). Presses
+arrive only on lanes that receive updates (not send-only), and anyone in the
+chat can press a button any number of times: the service behind the webhook
+must check who pressed and handle repeats.
+
+**Meet lanes** are off until `HUB_MEET=1`; then **＋ Google Meet** appears in
+the panel. The browser extension must be 0.3.0 (re-install it from
+`extensions/messenger/`). Setup: [MEET.md](MEET.md).
+
+**`tg-report.sh` changed** — re-download it from the hub.
+
 ### 0.18.0 — dev cards, boards follow their group
 
 **Dev cards** are new and off by default; nothing changes until you set

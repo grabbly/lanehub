@@ -184,11 +184,19 @@ Already running an older version? See [docs/UPDATE.md](docs/UPDATE.md) — it's
 `git pull` + `docker compose up -d --build`; any schema migration runs by
 itself on start.
 
-## What's new in 0.9–0.18
+## What's new in 0.9–0.19
 
 Nothing to do for any of these: new tables and columns are added on start,
-the optional modules stay off until you switch them on.
+the optional modules stay off until you switch them on (except MCP in 0.19,
+which is on by default).
 
+- **0.19.0 — MCP server for agents** at `/{lane}/mcp`, on by default
+  (`HUB_MCP=0` turns it off): one `claude mcp add` command connects an agent.
+  **Inline buttons** on `/send`, with presses forwarded to a lane's button
+  webhook. **Meet lanes** (optional, `HUB_MEET=1`): live Google Meet captions
+  and hints only you see — [docs/MEET.md](docs/MEET.md). Lanes whose chat is
+  gone are flagged; `tg-report.sh` reports a failed send instead of stopping
+  silently (re-download it). See [docs/UPDATE.md](docs/UPDATE.md#0190--mcp-buttons-meet-lanes).
 - **0.18.0 — Dev cards** (optional, `HUB_CARDS=1`): a queue of engineering
   tasks for another agent, with `scripts/hub_cards.py`. Also two Boards fixes:
   two edits with the same `version` can no longer both pass, and a board no
