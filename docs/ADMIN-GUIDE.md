@@ -31,6 +31,14 @@ At the top right, **＋ New chat** opens a 2-step wizard:
    are reused automatically from the server — no token pasting needed) and/or
    paste a new bot token under **Plus someone else's bot** → **Create chat**.
 
+Next to it:
+- **＋ Messenger group** — a lane that follows one Facebook Messenger group
+  through the LaneHub browser extension (no Telegram bot). Setup:
+  [extensions/messenger/README.md](../extensions/messenger/README.md).
+- **＋ Google Meet** (shown only with `HUB_MEET=1`) — a lane for live captions of
+  your Google Meet calls; hints sent to it show only in the extension's panel in
+  the Meet tab. Setup: [MEET.md](MEET.md).
+
 Inside each chat block:
 - **Header**: chat avatar, title, number of bots, numeric chat ID, and **Open feed**
   (opens the Feed filtered to this chat).
@@ -109,6 +117,11 @@ Special boxes on the Chats tab:
 - **More settings** (collapsed by default):
   - **Bot token**: paste a new token from @BotFather (**Replace token**), e.g.
     after revoking a leaked one there. Revoking happens in @BotFather, not here.
+  - **Button webhook**: an https URL that gets every press on this lane's inline
+    buttons (`buttons` on `/send`). On the first **Save** the hub makes a secret
+    and shows it once (**Copy**); your service checks it in `X-LaneHub-Secret`.
+    **New secret** makes another; an empty URL turns forwarding off and drops
+    the secret. See [API.md](API.md#button-presses--the-callback-webhook).
   - **Session log**: opens the session log dialog showing watcher @mention
     activity, models used, durations, context occupancy, resets, and errors.
 - **Action buttons**:

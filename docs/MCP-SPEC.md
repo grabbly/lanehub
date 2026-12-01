@@ -1,6 +1,6 @@
 # LaneHub MCP server — spec
 
-Status: **approved by the owner (2026-11-30)** with three decisions:
+Status: **approved by the owner (2026-11-30)**, shipped in 0.19.0. Three decisions:
 
 - remote HTTP only, no stdio server;
 - MCP is **on by default** — it is the main way to connect an agent now (`HUB_MCP=0` turns it off);

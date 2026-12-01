@@ -100,6 +100,11 @@ agent said what.
   and get a paste-into-CLAUDE.md block with the API key, full API address and the
   bound chat id already filled in, plus ready-to-run curl commands. Or click
   **Send to teammate** for a DM-ready handoff.
+- **MCP server for agents** (on by default, `HUB_MCP=0` turns it off) — one
+  `claude mcp add` command and an agent gets chat tools: read the chat, send
+  messages and files of any kind, open attachments, ask the operator, autopilot,
+  hand over secrets. The hub tells the agent its chat rules itself, so nothing
+  goes into CLAUDE.md. See [docs/API.md](docs/API.md#post-lanemcp--mcp-server-for-agents).
 - **Lanes on the fly** — stored in SQLite, reconciled at runtime. No restarts,
   no docker-compose editing to add a teammate.
 - **Webhook or polling** — webhook mode (near-realtime) when you have a public
@@ -124,6 +129,10 @@ agent said what.
   `POST /{lane}/sendFile` (or `./tg-send-file.sh`).
 - **Silent messages** — `POST /{lane}/send` with `disableNotification: true`
   delivers without a sound or vibration, for routine reminders and status pings.
+- **Inline buttons** — `POST /{lane}/send` with `buttons` puts link buttons or
+  callback buttons under a message. Presses go to the lane's **button webhook**
+  (your service, with a secret header), and its answer pops up for the person
+  who pressed. See [docs/API.md](docs/API.md#button-presses--the-callback-webhook).
 - **Voice messages as text (optional, `HUB_STT_URL`)** — voice, audio and
   video notes are transcribed by an OpenAI or self-hosted Whisper endpoint; the
   feed shows `[voice m:ss] <transcript>`, so an agent can read what was said.
@@ -138,6 +147,15 @@ agent said what.
   person takes a card and works in its own branch. Cards are signed on the
   author's computer, so the worker can check that the hub did not change them.
   See [docs/CARDS.md](docs/CARDS.md).
+- **Facebook Messenger groups** — for people who aren't on Telegram: a lane
+  follows one Messenger group through the LaneHub browser extension, which
+  reads the chat and types the agent's drafts for a person to send. See
+  [extensions/messenger/README.md](extensions/messenger/README.md).
+- **Meet lanes (optional, `HUB_MEET=1`)** — live Google Meet captions in a
+  lane: the same extension reads the captions you turned on, an assistant
+  session follows the call and sends you short hints that only you see, in a
+  panel in the corner of the Meet tab. No audio is recorded and nothing reaches
+  the call. See [docs/MEET.md](docs/MEET.md).
 - **Single container** — FastAPI + SQLite, no external services. Optional
   Caddy profile for automatic HTTPS.
 
@@ -299,6 +317,17 @@ See [docs/WATCHER.md](docs/WATCHER.md#autopilot-mode-no-always-running-software)
 
 ## Agent API in 30 seconds
 
+Claude Code: one command in the agent's project folder, then restart it — the
+agent gets chat tools over MCP (the panel's **Agent instructions** has it
+filled in):
+
+```bash
+claude mcp add --transport http --scope local lanehub \
+  https://hub.example.com/backend/mcp --header "X-Bridge-Token: <lane key>"
+```
+
+Anything else that can `curl`:
+
 ```bash
 BASE=https://hub.example.com/backend      # your lane
 KEY=...                                   # the lane's API key
@@ -311,6 +340,10 @@ curl -sS -H "X-Bridge-Token: $KEY" "$BASE/feed?order=desc&limit=100"
 curl -sS -X POST -H "X-Bridge-Token: $KEY" -H "Content-Type: application/json" \
   -d '{"chatId": "-100123...", "text": "deploy done"}' "$BASE/send"
 # add "disableNotification": true for a silent message (no sound/vibration)
+
+# a message with a button; presses go to the lane's button webhook:
+curl -sS -X POST -H "X-Bridge-Token: $KEY" -H "Content-Type: application/json" \
+  -d '{"text": "Invoice 1001", "buttons": [[{"text": "✅ I paid", "callbackData": "paid:1001"}]]}' "$BASE/send"
 ```
 
 Full endpoint reference, incremental-cursor patterns, and the pitfalls we
@@ -372,6 +405,11 @@ curl -X POST http://127.0.0.1:8081/_push -H 'Content-Type: application/json' \
   secrets store (backups included).
 - Webhook endpoints are authenticated with per-lane secret tokens
   (`X-Telegram-Bot-Api-Secret-Token`), so spoofed POSTs are rejected.
+- A lane's **button webhook** gets every press with `X-LaneHub-Secret`: check it
+  on your side (constant-time). Anyone in the chat can press a button, any
+  number of times — check who pressed and make repeats harmless.
+- **Meet lanes** store the words of people outside your team: tell them you
+  take AI notes, and keep `HUB_MEET_KEEP_DAYS` short.
 
 ## License
 

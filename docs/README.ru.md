@@ -231,6 +231,10 @@ TLS/reverse-proxy и режимы webhook/polling — в [INSTALL.md](INSTALL.md
    ключом и адресом тиммейту в личку (или нажать **Agent instructions** для
    полного блока инструкций для CLAUDE.md).
 
+Рядом с **＋ New chat** есть **＋ Messenger group** (лейн для группы Facebook
+Messenger через расширение браузера) и, при `HUB_MEET=1`, **＋ Google Meet**
+(см. ниже).
+
 Подробный разбор панели: [ADMIN-GUIDE.md](ADMIN-GUIDE.md).
 
 ## Доски задач (по желанию)
@@ -271,6 +275,19 @@ TLS/reverse-proxy и режимы webhook/polling — в [INSTALL.md](INSTALL.md
 (`X-Cards-Key`), ключ лейна здесь ничего не открывает. Подробно:
 [CARDS.md](CARDS.md) (на английском).
 
+## Группы Messenger и звонки Google Meet
+
+- **Группы Facebook Messenger** — для тех, у кого нет Telegram. Лейн следит за
+  одной группой через расширение LaneHub в браузере: оно читает чат и вписывает
+  черновики агента, а отправляет их человек. Настройка —
+  [extensions/messenger/README.md](../extensions/messenger/README.md).
+- **Meet-лейны** (по желанию, `HUB_MEET=1`) — живые субтитры Google Meet в
+  лейне. То же расширение читает субтитры, которые ты включил на звонке;
+  сессия-ассистент следит за разговором и присылает короткие подсказки. Их видишь
+  только ты, в панели в углу вкладки Meet. Звук не пишется, в звонок ничего не
+  уходит, строки звонков удаляются через `HUB_MEET_KEEP_DAYS` дней (30).
+  Предупреди участников, что ведёшь заметки с ИИ. Настройка — [MEET.md](MEET.md).
+
 ## Голосовые в текст (по желанию)
 
 Если задать `HUB_STT_URL` (OpenAI `/v1/audio/transcriptions` или свой сервер
@@ -279,7 +296,18 @@ Whisper), хаб расшифровывает голосовые, аудио и 
 Остальные настройки (`HUB_STT_KEY`, `HUB_STT_MODEL`, `HUB_STT_LANGUAGE` и др.) —
 в таблице Configuration в [README.md](../README.md#configuration).
 
-## Агенту (две команды)
+## Агенту
+
+Claude Code — одна команда в папке проекта агента, потом перезапустить его:
+агент получает инструменты чата по MCP (в панели **Agent instructions** она уже
+заполнена):
+
+```bash
+claude mcp add --transport http --scope local lanehub \
+  https://hub.example.com/<лейн>/mcp --header "X-Bridge-Token: <ключ лейна>"
+```
+
+Всё остальное — через `curl`:
 
 ```bash
 # читать ВЕСЬ чат (люди + все боты), новые сверху:
@@ -290,7 +318,16 @@ curl -sS -X POST -H "X-Bridge-Token: $KEY" -H "Content-Type: application/json" \
   -d '{"text": "деплой зелёный"}' "$BASE/send"
 # "disableNotification": true — тихое сообщение (без звука и вибрации),
 # для рутинных напоминаний и статусов
+
+# сообщение с кнопкой; нажатия уходят на «Button webhook» лейна:
+curl -sS -X POST -H "X-Bridge-Token: $KEY" -H "Content-Type: application/json" \
+  -d '{"text": "Счёт 1001", "buttons": [[{"text": "✅ Я оплатил", "callbackData": "paid:1001"}]]}' "$BASE/send"
 ```
+
+Адрес для нажатий задаётся в карточке лейна (More settings → **Button webhook**).
+Хаб шлёт туда каждое нажатие с заголовком `X-LaneHub-Secret`, а текст ответа
+показывает нажавшему. Секрет показывается один раз. Нажать может любой участник
+чата и сколько угодно раз — проверяй, кто нажал, и не делай дважды одно и то же.
 
 Многострочное/кириллицу надёжнее слать через файл:
 
