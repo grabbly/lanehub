@@ -1,6 +1,6 @@
-// Talks to the hub for the content script. Running the requests here (with
-// the hub's origin granted as a host permission) keeps them out of
-// messenger.com's page: no CORS, and the lane key never enters the page.
+// Talks to the hub for the content scripts (Messenger and Meet). Running the
+// requests here (with the hub's origin granted as a host permission) keeps
+// them out of the pages: no CORS, and the lane keys never enter a page.
 
 const api = globalThis.browser ?? globalThis.chrome;
 
@@ -10,8 +10,15 @@ async function config() {
   return { hubUrl: hubUrl.replace(/\/+$/, ""), lane, key };
 }
 
-async function hub(path, { method = "GET", json, form } = {}) {
-  const { hubUrl, lane, key } = await config();
+// The Meet lane has its own name and key; the hub address is shared.
+async function meetConfig() {
+  const { hubUrl = "", meetLane = "", meetKey = "" } = await api.storage.local.get(["hubUrl", "meetLane", "meetKey"]);
+  if (!hubUrl || !meetLane || !meetKey) throw new Error("Meet not configured: open the extension's settings");
+  return { hubUrl: hubUrl.replace(/\/+$/, ""), lane: meetLane, key: meetKey };
+}
+
+async function hub(path, { method = "GET", json, form } = {}, getConfig = config) {
+  const { hubUrl, lane, key } = await getConfig();
   const headers = { "X-Bridge-Token": key };
   let body;
   if (json !== undefined) {
@@ -80,6 +87,8 @@ async function uploadPhoto({ chatId, url, base64, mime }) {
   return hub("/messenger/photo", { method: "POST", form });
 }
 
+const meet = (path, opts) => hub(path, opts, meetConfig);
+
 const handlers = {
   status: () => hub("/messenger/status"),
   ingest: ({ payload }) => hub("/messenger/ingest", { method: "POST", json: payload }),
@@ -87,6 +96,11 @@ const handlers = {
   draft: ({ id, status }) => hub(`/messenger/drafts/${id}`, { method: "POST", json: { status } }),
   voice: (msg) => uploadVoice(msg),
   photo: (msg) => uploadPhoto(msg),
+  meetStatus: () => meet("/meet/status"),
+  meetIngest: ({ payload }) => meet("/meet/ingest", { method: "POST", json: payload }),
+  meetEvent: ({ payload }) => meet("/meet/event", { method: "POST", json: payload }),
+  meetHints: () => meet("/meet/hints"),
+  meetHint: ({ id, status }) => meet(`/meet/hints/${encodeURIComponent(id)}`, { method: "POST", json: { status } }),
 };
 
 api.runtime.onMessage.addListener((msg, _sender, sendResponse) => {

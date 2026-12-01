@@ -28,6 +28,8 @@
 		0312ED9430A0A354002B3A27 /* options.html in Resources */ = {isa = PBXBuildFile; fileRef = 0312ED8930A0A354002B3A27 /* options.html */; };
 		0312ED9530A0A354002B3A27 /* content.js in Resources */ = {isa = PBXBuildFile; fileRef = 0312ED8A30A0A354002B3A27 /* content.js */; };
 		0312ED9630A0A354002B3A27 /* parser.js in Resources */ = {isa = PBXBuildFile; fileRef = 0312ED8B30A0A354002B3A27 /* parser.js */; };
+		0312ED9930A0A354002B3A27 /* meet.js in Resources */ = {isa = PBXBuildFile; fileRef = 0312ED9730A0A354002B3A27 /* meet.js */; };
+		0312ED9A30A0A354002B3A27 /* meet-parser.js in Resources */ = {isa = PBXBuildFile; fileRef = 0312ED9830A0A354002B3A27 /* meet-parser.js */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -77,6 +79,8 @@
 		0312ED8930A0A354002B3A27 /* options.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; name = options.html; path = ../../../messenger/options.html; sourceTree = "<group>"; };
 		0312ED8A30A0A354002B3A27 /* content.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = content.js; path = ../../../messenger/content.js; sourceTree = "<group>"; };
 		0312ED8B30A0A354002B3A27 /* parser.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = parser.js; path = ../../../messenger/parser.js; sourceTree = "<group>"; };
+		0312ED9730A0A354002B3A27 /* meet.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = meet.js; path = ../../../messenger/meet.js; sourceTree = "<group>"; };
+		0312ED9830A0A354002B3A27 /* meet-parser.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = "meet-parser.js"; path = "../../../messenger/meet-parser.js"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -159,6 +163,8 @@
 				0312ED8930A0A354002B3A27 /* options.html */,
 				0312ED8A30A0A354002B3A27 /* content.js */,
 				0312ED8B30A0A354002B3A27 /* parser.js */,
+				0312ED9730A0A354002B3A27 /* meet.js */,
+				0312ED9830A0A354002B3A27 /* meet-parser.js */,
 			);
 			name = Resources;
 			path = "LaneHub Messenger Extension";
@@ -264,6 +270,8 @@
 				0312ED9230A0A354002B3A27 /* icons in Resources */,
 				0312ED9030A0A354002B3A27 /* options.js in Resources */,
 				0312ED9630A0A354002B3A27 /* parser.js in Resources */,
+				0312ED9930A0A354002B3A27 /* meet.js in Resources */,
+				0312ED9A30A0A354002B3A27 /* meet-parser.js in Resources */,
 				0312ED9430A0A354002B3A27 /* options.html in Resources */,
 			);
 		};

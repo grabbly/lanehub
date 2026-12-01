@@ -1,6 +1,14 @@
-# LaneHub Messenger reader
+# LaneHub reader (Messenger, Meet)
 
-A browser extension that connects one **Facebook Messenger group chat** to a LaneHub lane.
+A browser extension with two jobs, each tied to its own LaneHub lane:
+
+- **Messenger** (sections 1–3 and below): one Facebook Messenger group chat.
+- **Google Meet** (see [Google Meet](#google-meet)): a call's live captions go to a Meet lane,
+  and the hub's hints show up in a small panel in the corner of the Meet tab.
+
+## Messenger
+
+The extension connects one **Facebook Messenger group chat** to a LaneHub lane.
 Meta gives bots no way into Messenger group chats, so the extension does the bot's reading
 instead:
 
@@ -40,7 +48,8 @@ group's link (`https://www.messenger.com/t/<id>`). Copy the lane's API key from 
    Develop → **Allow Unsigned Extensions**. Safari turns this off on every restart, and the
    extension disappears from the list until you allow it again.
 3. Start the built **LaneHub Messenger** app once, then Safari → Settings → Extensions → enable
-   **LaneHub Messenger reader** and allow it on `www.messenger.com` and your hub's address.
+   **LaneHub reader (Messenger, Meet)** and allow it on `www.messenger.com` (and
+   `meet.google.com` for Meet) and your hub's address.
 4. Click the extension's toolbar icon → **Settings**: hub address, lane name, lane API key →
    **Save and check**.
 
@@ -52,7 +61,7 @@ build again and reload the extension.
 1. Get the files: `git clone` the LaneHub repository (or `git pull` in your copy).
 2. Open `chrome://extensions` and switch on **Developer mode** (top right).
 3. **Load unpacked** → pick the `extensions/messenger/` folder. The card shows **LaneHub
-   Messenger reader** and its version.
+   reader (Messenger, Meet)** and its version.
 4. Pin it (puzzle icon → pin), click its icon → **Settings**: hub address, lane name, lane API
    key → **Save and check**. Chrome asks to allow the hub's address; allow it.
 5. In the same Chrome profile, sign in to messenger.com as the bot account and open the group.
@@ -62,7 +71,7 @@ build again and reload the extension.
 The version is on the extension's card (`chrome://extensions`) and in `manifest.json`.
 
 - **Chrome:** `git pull` in the repository, then `chrome://extensions` → **Reload** (the circular
-  arrow) on LaneHub Messenger reader, then reload the Messenger tab. Settings are kept.
+  arrow) on LaneHub reader, then reload the Messenger (or Meet) tab. Settings are kept.
 - **Safari:** `git pull`, build the wrapper app again (step 2.1), start it once, and reload the
   Messenger tab.
 
@@ -112,3 +121,66 @@ Only the tab with the lane's group is read. Other chats in the same browser are 
 - Photos already in the hub before 0.2.0 (rows that say `[photo]` with no file) are fetched by
   scrolling back (see **fetching older photos** above), up to 14 days. Each gets a new `[photo]`
   row with the file; the old row stays as it was. Older ones: scroll up to them by hand.
+
+## Google Meet
+
+While you are on a call in Google Meet (in a browser tab) with captions on, the extension reads
+the captions with the speakers' names into a Meet lane. An assistant reading that lane's `/feed`
+can send you short hints, and they show up in a panel in the corner of the Meet tab. **Only you
+see the panel.** The extension sends nothing to the people on the call, never types into Meet,
+records no audio and does not turn captions on by itself.
+
+### Set up
+
+1. Admin panel → **＋ Google Meet** (needs `HUB_MEET=1` on the hub). Copy the lane's API key from
+   its card.
+2. Extension → **Settings** → **Google Meet** block: the Meet lane's name and its API key (the hub
+   address is shared with Messenger) → **Save and check**. It answers with the lane's current
+   meeting and the time of its last caption line.
+3. Join a call in Google Meet and turn on captions (the **CC** button, or `c`). Pick the
+   meeting's language in Meet's caption settings.
+4. In the **LaneHub** panel (bottom left) click **Подсказки: выкл** to switch hints on.
+
+Hints are **off** in every new meeting until you switch them on there; the choice is remembered
+for that meeting (a reload keeps it). While they are off, the extension reads nothing and sends
+nothing. The first time you switch them on in a meeting, the panel reminds you to tell the
+participants that you are taking notes with AI. Do tell them.
+
+### What it sends
+
+- Switching hints on during a call (or joining a call with hints already on) sends
+  `meet/event start`; leaving the call, switching hints off or closing the tab sends `end`
+  (closing the tab: best effort).
+- Captions already on screen when you switch hints on are skipped.
+- Meet keeps rewriting a speaker's caption while they talk, so a line goes to the hub only when
+  it is finished: someone else starts speaking, the text has not changed for 2.5 s, or it reaches
+  400 characters (then it is cut at a sentence end and the rest goes on as the next part). Line
+  ids are `<meeting code>:<block>` and `<meeting code>:<block>:<part>`, so a resend never makes
+  a duplicate. Lines go up in batches every 2 s. Your own lines (Meet shows you as "You" / "Вы")
+  are marked `own`.
+
+### The panel
+
+- **подсказки выключены** — hints are off: nothing is read or sent.
+- **ждём начала звонка** — hints are on, but you are not in the call yet (the lobby).
+- **читаю субтитры · N строк** — captions are going to the hub; N lines in this meeting.
+- **субтитры выключены — включите CC** — turn on captions in Meet. The extension never does it.
+- **хаб недоступен (…)** — the hub did not answer; lines wait and are sent when it is back.
+- **не настроено: …** — fill in the Google Meet block in the extension's settings.
+
+Below the status: the last 3 hints. A hint counts as shown when it appears (the hub marks it
+`filled`); **×** closes it (`dismissed`). **–** folds the panel to one line.
+
+### Limits
+
+- Google Meet in a browser tab only (Chrome, Safari). Not the Meet app, not Zoom or Teams.
+- Meet shows captions in one language, the one picked for the meeting. On mixed-language calls
+  part of the speech comes out badly.
+- Meet's page changes without notice. Everything that depends on its markup is in
+  `meet-parser.js`. When the panel says captions are off although they are on, or lines stop
+  arriving, run `lanehubMeetDebug()` in the DevTools console with the extension's context
+  selected (Chrome: the context menu at the top of the console → LaneHub reader), or **Alt-click
+  "LaneHub"** in the panel: it prints what the parser finds (captions area, blocks, speakers,
+  text) and an outline of the captions area to fix the selectors from.
+- Captions are a conversation with people outside the team. They are stored only in your hub,
+  for `HUB_MEET_KEEP_DAYS` (30 by default), and the Meet lane's key opens only that lane.

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "LaneHub Messenger reader",
-  "version": "0.2.0",
-  "description": "Reads one Messenger group chat into a LaneHub lane and types the hub's replies into the message box. A person presses Send.",
+  "name": "LaneHub reader (Messenger, Meet)",
+  "version": "0.3.0",
+  "description": "Reads one Messenger group chat into a LaneHub lane and types the hub's replies into the message box (a person presses Send). Reads Google Meet live captions into a Meet lane and shows the hub's hints in a corner panel.",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -14,6 +14,7 @@
   ],
   "host_permissions": [
     "https://www.messenger.com/*",
+    "https://meet.google.com/*",
     "https://*.fbcdn.net/*",
     "https://*.fbsbx.com/*"
   ],
@@ -33,6 +34,16 @@
       "js": [
         "parser.js",
         "content.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://meet.google.com/*"
+      ],
+      "js": [
+        "meet-parser.js",
+        "meet.js"
       ],
       "run_at": "document_idle"
     }

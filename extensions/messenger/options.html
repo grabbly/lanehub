@@ -2,32 +2,37 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>LaneHub Messenger reader</title>
+<title>LaneHub reader</title>
 <style>
   body { font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; max-width: 560px; margin: 32px auto; padding: 0 16px; color: #1c1c1e; }
   h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 28px 0 2px; padding-top: 16px; border-top: 1px solid #d1d1d6; }
   p.lead { color: #6b6b70; margin: 0 0 20px; }
   label { display: block; font-weight: 600; margin: 14px 0 4px; }
   input { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #c7c7cc; border-radius: 8px; font: inherit; }
   .hint { color: #6b6b70; font-size: 12px; margin-top: 3px; }
   button { margin-top: 18px; padding: 8px 16px; border: 0; border-radius: 8px; background: #0a84ff; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
-  #result { margin-top: 16px; padding: 10px 12px; border-radius: 8px; white-space: pre-wrap; display: none; }
-  #result.ok { display: block; background: #e8f7ec; color: #1d5c2f; }
-  #result.err { display: block; background: #fdecec; color: #8a1f1f; }
+  .result { margin-top: 16px; padding: 10px 12px; border-radius: 8px; white-space: pre-wrap; display: none; }
+  .result.ok { display: block; background: #e8f7ec; color: #1d5c2f; }
+  .result.err { display: block; background: #fdecec; color: #8a1f1f; }
   @media (prefers-color-scheme: dark) {
     body { background: #1c1c1e; color: #f2f2f7; }
     input { background: #2c2c2e; border-color: #48484a; color: #f2f2f7; }
-    #result.ok { background: #1f3b28; color: #b9e8c6; }
-    #result.err { background: #3d1f1f; color: #f3b9b9; }
+    h2 { border-color: #48484a; }
+    .result.ok { background: #1f3b28; color: #b9e8c6; }
+    .result.err { background: #3d1f1f; color: #f3b9b9; }
   }
 </style>
 </head>
 <body>
-  <h1>LaneHub Messenger reader</h1>
-  <p class="lead">Reads one Messenger group into a LaneHub lane. Replies from the hub are typed into the message box; you press Send.</p>
+  <h1>LaneHub reader</h1>
+  <p class="lead">Connects Messenger and Google Meet to LaneHub lanes. Each has its own lane and key; the hub address is shared.</p>
 
   <label for="hubUrl">Hub address</label>
   <input id="hubUrl" type="url" placeholder="https://hub.example.com" autocomplete="off">
+
+  <h2>Messenger</h2>
+  <p class="lead">Reads one Messenger group into a LaneHub lane. Replies from the hub are typed into the message box; you press Send.</p>
 
   <label for="lane">Lane</label>
   <input id="lane" placeholder="fbgroup" autocomplete="off">
@@ -38,7 +43,21 @@
   <div class="hint">From the lane's card in the admin panel. Stored only in this browser.</div>
 
   <button id="save">Save and check</button>
-  <div id="result"></div>
+  <div id="result" class="result"></div>
+
+  <h2>Google Meet</h2>
+  <p class="lead">Reads a call's live captions into a Meet lane and shows the hub's hints in a panel in the corner of the Meet tab. Only you see the panel.</p>
+
+  <label for="meetLane">Meet lane</label>
+  <input id="meetLane" placeholder="meet" autocomplete="off">
+  <div class="hint">The Google Meet lane's name in the hub's admin panel (＋ Google Meet).</div>
+
+  <label for="meetKey">Meet lane API key</label>
+  <input id="meetKey" type="password" autocomplete="off">
+  <div class="hint">From the Meet lane's card in the admin panel. Stored only in this browser.</div>
+
+  <button id="meetSave">Save and check</button>
+  <div id="meetResult" class="result"></div>
 
   <script src="options.js"></script>
 </body>
