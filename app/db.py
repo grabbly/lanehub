@@ -172,6 +172,11 @@ def _ensure_columns(conn: sqlite3.Connection) -> None:
         # 'telegram' = a bot in a Telegram chat; 'messenger' = a Facebook
         # Messenger group read and written by a browser extension (messenger.py).
         conn.execute("ALTER TABLE lanes ADD COLUMN transport TEXT NOT NULL DEFAULT 'telegram'")
+    if "callback_webhook" not in cols:
+        # Where presses on the lane's inline buttons are forwarded (https URL,
+        # '' = nowhere), and the secret sent with them in X-LaneHub-Secret.
+        conn.execute("ALTER TABLE lanes ADD COLUMN callback_webhook TEXT NOT NULL DEFAULT ''")
+        conn.execute("ALTER TABLE lanes ADD COLUMN callback_secret TEXT NOT NULL DEFAULT ''")
     cols = {r["name"] for r in conn.execute("PRAGMA table_info(lane_logs)")}
     if "cost_usd" not in cols:
         conn.execute("ALTER TABLE lane_logs ADD COLUMN cost_usd REAL NOT NULL DEFAULT 0")
@@ -251,6 +256,10 @@ def new_api_key() -> str:
 
 def new_webhook_secret() -> str:
     return secrets.token_urlsafe(24)
+
+
+def new_callback_secret() -> str:
+    return secrets.token_urlsafe(32)
 
 
 # --- hub state -----------------------------------------------------------
@@ -355,7 +364,8 @@ def bot_lanes(bot_token: str) -> list[dict]:
 
 
 def update_lane(slug: str, fields: dict) -> dict | None:
-    allowed = {"title", "bot_token", "bot_username", "default_chat_id", "enabled", "receive_mode"}
+    allowed = {"title", "bot_token", "bot_username", "default_chat_id", "enabled", "receive_mode",
+               "callback_webhook", "callback_secret"}
     updates = {k: v for k, v in fields.items() if k in allowed}
     if updates:
         cols = ", ".join(f"{k} = ?" for k in updates)

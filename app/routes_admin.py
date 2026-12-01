@@ -12,6 +12,7 @@ import hmac
 import re
 import secrets as pysecrets
 import time
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Body, Cookie, HTTPException
 from typing import Literal
@@ -81,6 +82,9 @@ def _lane_view(lane: dict) -> dict:
         "keyRotatedAt": int(db.get_lane_state(lane["slug"], "key_rotated_at") or 0) or None,
         "deliveryMode": mode,
         "operatorChatId": db.get_lane_state(lane["slug"], "operator_chat_id") or "",
+        # Button presses go here; the secret itself is shown only when made.
+        "callbackWebhook": lane.get("callback_webhook") or "",
+        "callbackSecretSet": bool(lane.get("callback_secret")),
         "webhookUrl": (_receiver_url(lane) if mode == "webhook" and not messenger.is_messenger(lane)
                        and not meet.is_meet(lane) else None),
         "polling": runtime.polling(lane["slug"]),
@@ -172,6 +176,9 @@ class LaneUpdate(BaseModel):
     bot_name: str | None = Field(default=None, alias="botName", max_length=100)  # Messenger lanes
     autopilot_owner: str | None = Field(default=None, alias="autopilotOwner")
     autopilot: AutopilotUpdate | None = None
+    # https URL that inline button presses are forwarded to; '' = stop forwarding.
+    callback_webhook: str | None = Field(default=None, alias="callbackWebhook", max_length=2048)
+    rotate_callback_secret: bool = Field(default=False, alias="rotateCallbackSecret")
 
     model_config = {"populate_by_name": True}
 
@@ -380,13 +387,38 @@ def _create_meet_lane(slug: str, req: LaneCreate) -> dict:
     return _lane_view(lane)
 
 
+def _callback_fields(lane: dict, req: LaneUpdate) -> dict:
+    """Lane columns for the button-press webhook. Setting the first URL or
+    rotating makes a new secret; clearing the URL drops the secret too."""
+    if req.callback_webhook is None and not req.rotate_callback_secret:
+        return {}
+    if messenger.is_messenger(lane) or meet.is_meet(lane):
+        raise HTTPException(status_code=422, detail="only a Telegram lane has buttons")
+    url = lane.get("callback_webhook") or ""
+    if req.callback_webhook is not None:
+        url = req.callback_webhook.strip()
+        parts = urlsplit(url)
+        if url and (parts.scheme != "https" or not parts.netloc or any(c.isspace() for c in url)):
+            raise HTTPException(status_code=422, detail="callbackWebhook must be an https:// URL")
+    if not url:
+        if req.rotate_callback_secret:
+            raise HTTPException(status_code=422, detail="set callbackWebhook before making a secret")
+        return {"callback_webhook": "", "callback_secret": ""}
+    fields = {"callback_webhook": url}
+    if req.rotate_callback_secret or not lane.get("callback_secret"):
+        fields["callback_secret"] = db.new_callback_secret()
+    return fields
+
+
 @router.patch("/lanes/{slug}")
 async def lanes_update(slug: str, req: LaneUpdate, hub_session: str | None = Cookie(default=None)) -> dict:
     require_admin(hub_session)
     lane = db.get_lane(slug)
     if not lane:
         raise HTTPException(status_code=404, detail="unknown lane")
-    fields: dict = {}
+    fields: dict = _callback_fields(lane, req)
+    # returned once, in this answer only: lane listings never carry it
+    new_callback_secret = fields.get("callback_secret") or None
     if req.title is not None:
         fields["title"] = req.title.strip()
     if req.enabled is not None:
@@ -454,6 +486,8 @@ async def lanes_update(slug: str, req: LaneUpdate, hub_session: str | None = Coo
     view = _lane_view(lane)
     if warning:
         view["warning"] = warning
+    if new_callback_secret:
+        view["callbackSecret"] = new_callback_secret
     return view
 
 

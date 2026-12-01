@@ -27,6 +27,8 @@ import json
 import logging
 import time
 
+import httpx
+
 from . import db, meet, messenger, operator, telegram
 from .autopilot import autopilot_check_pass, handle_incoming_update_commands
 from .config import settings
@@ -110,6 +112,63 @@ def ingest_update(lane_slug: str, upd: dict) -> None:
             status=status,
             error=error,
         )
+
+
+# --- inline button presses ----------------------------------------------------
+
+CALLBACK_TIMEOUT = 5.0
+CALLBACK_FAILED = "Не получилось, попробуйте ещё раз"
+# httpx transport for tests; None = the real network.
+_callback_transport: httpx.AsyncBaseTransport | None = None
+
+
+async def handle_callback_query(lane_slug: str, cq: dict) -> None:
+    """A press on an inline button (callback_query) received by `lane_slug`'s
+    bot. The lane bound to the button's chat forwards it to its callback
+    webhook and the webhook's answer becomes the toast; without a webhook the
+    press is only acknowledged. The message and its buttons stay as they are,
+    so a button can be pressed again."""
+    lane = db.get_lane(lane_slug)
+    if not lane or not cq.get("id"):
+        return
+    msg = cq.get("message") or {}
+    chat_id = (msg.get("chat") or {}).get("id")
+    owner = next((
+        other for other in (db.get_lane(slug) for slug in route_update(lane_slug, chat_id))
+        if other and other["enabled"] and other.get("callback_webhook") and chat_id is not None
+        and (other.get("default_chat_id") or "").strip() == str(chat_id)
+    ), None)
+    if owner is None:
+        await telegram.answer_callback(lane["bot_token"], cq["id"])
+        return
+    sender = cq.get("from") or {}
+    body = {
+        "data": cq.get("data"),
+        "chatId": chat_id,
+        "messageId": msg.get("message_id"),
+        "from": {
+            "id": sender.get("id"),
+            "username": sender.get("username"),
+            "name": " ".join(filter(None, (sender.get("first_name"), sender.get("last_name")))),
+        },
+    }
+    text, alert = CALLBACK_FAILED, False
+    try:
+        async with httpx.AsyncClient(transport=_callback_transport) as client:
+            resp = await client.post(owner["callback_webhook"], json=body, timeout=CALLBACK_TIMEOUT,
+                                     headers={"X-LaneHub-Secret": owner.get("callback_secret") or ""})
+        if 200 <= resp.status_code < 300:
+            try:
+                reply = resp.json()
+            except ValueError:
+                reply = {}
+            reply = reply if isinstance(reply, dict) else {}
+            text, alert = str(reply.get("text") or ""), bool(reply.get("showAlert"))
+        else:
+            LOG.warning("lane %s: callback webhook answered HTTP %s", owner["slug"], resp.status_code)
+    except Exception as exc:  # timeout, refused, bad URL — never the URL or secret in the log
+        LOG.warning("lane %s: callback webhook failed: %s", owner["slug"], type(exc).__name__)
+    await telegram.answer_callback(owner["bot_token"], cq["id"], text, show_alert=alert)
 
 
 async def canonicalize_binding(lane: dict) -> dict:
@@ -474,6 +533,9 @@ class LaneRuntime:
         if not updates:
             return
         for upd in updates:
+            if isinstance(upd.get("callback_query"), dict):
+                await handle_callback_query(slug, upd["callback_query"])
+                continue
             ingest_update(slug, upd)
             await handle_incoming_update_commands(slug, upd)
         db.set_lane_state(slug, "next_offset", str(updates[-1]["update_id"] + 1))

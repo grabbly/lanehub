@@ -20,11 +20,12 @@ import json
 import secrets as pysecrets
 import time
 
-from typing import Literal
+from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from . import db, meet, messenger, operator, telegram
 from .autopilot import (
@@ -42,6 +43,7 @@ from .runtime import (
     canonicalize_binding,
     chat_gone,
     clear_chat_gone,
+    handle_callback_query,
     ingest_update,
     is_chat_gone_error,
     mark_chat_gone,
@@ -70,6 +72,40 @@ def _auth_lane(lane_slug: str, token: str) -> dict:
 
 ParseMode = Literal["HTML", "MarkdownV2"]
 
+# Inline keyboard limits: Telegram allows 8 buttons per row and 100 in all;
+# callback_data is 1-64 bytes.
+BUTTON_ROWS_MAX = 10
+BUTTONS_PER_ROW_MAX = 8
+CALLBACK_DATA_MAX = 64
+
+
+class InlineButton(BaseModel):
+    """One inline button: `callbackData` (a press is forwarded to the lane's
+    callback webhook) or `url` (opens a link) — exactly one of the two."""
+    text: str = Field(min_length=1, max_length=64)
+    callback_data: str | None = Field(default=None, alias="callbackData")
+    url: str | None = Field(default=None, max_length=2048)
+
+    model_config = {"populate_by_name": True, "extra": "forbid"}
+
+    @model_validator(mode="after")
+    def _one_action(self) -> "InlineButton":
+        if (self.callback_data is None) == (self.url is None):
+            raise ValueError("a button needs exactly one of callbackData or url")
+        if self.callback_data is not None and not 1 <= len(self.callback_data.encode("utf-8")) <= CALLBACK_DATA_MAX:
+            raise ValueError(f"callbackData must be 1-{CALLBACK_DATA_MAX} bytes of UTF-8")
+        if self.url is not None:
+            parts = urlsplit(self.url)
+            if parts.scheme not in ("http", "https") or not parts.netloc or any(c.isspace() for c in self.url):
+                raise ValueError("button url must be an http(s) URL")
+        return self
+
+    def to_telegram(self) -> dict:
+        return {"text": self.text, "callback_data": self.callback_data, "url": self.url}
+
+
+ButtonRow = Annotated[list[InlineButton], Field(min_length=1, max_length=BUTTONS_PER_ROW_MAX)]
+
 
 class SendRequest(BaseModel):
     text: str = Field(min_length=1, max_length=64000)
@@ -78,8 +114,14 @@ class SendRequest(BaseModel):
     reply_to_message_id: int | None = Field(default=None, alias="replyToMessageId")
     disable_web_page_preview: bool = Field(default=False, alias="disableWebPagePreview")
     disable_notification: bool = Field(default=False, alias="disableNotification")
+    # Rows of inline buttons under the message (on its last part when long).
+    buttons: list[ButtonRow] | None = Field(default=None, min_length=1, max_length=BUTTON_ROWS_MAX)
 
     model_config = {"populate_by_name": True}
+
+    def keyboard(self) -> list[list[dict]] | None:
+        """`buttons` in Bot API shape, for perform_send."""
+        return [[b.to_telegram() for b in row] for row in self.buttons] if self.buttons else None
 
 
 def bound_chat(lane: dict, chat_id: str | None) -> str:
@@ -128,13 +170,17 @@ async def perform_send(
     reply_to: int | None = None,
     disable_preview: bool = False,
     silent: bool = False,
+    buttons: list[list[dict]] | None = None,
 ) -> dict:
     """Send text as the lane's bot to its bound chat, splitting long text into
-    <=4000-char parts (a reply goes on the first part only).
+    <=4000-char parts (a reply goes on the first part only, `buttons` — rows
+    of Bot API inline buttons — on the last).
 
     A Messenger lane can't post by itself: the text becomes a draft that the
     browser extension types into the chat, and a person sends it."""
     target = bound_chat(lane, chat_id)
+    if buttons and (meet.is_meet(lane) or messenger.is_messenger(lane)):
+        raise HTTPException(status_code=422, detail="only a Telegram lane can show buttons")
     if meet.is_meet(lane):
         # a hint for the operator's corner panel in the Meet tab; never reaches the call
         hint = db.create_draft(lane["slug"], text)
@@ -153,6 +199,7 @@ async def perform_send(
             result = await telegram.send_message(
                 lane["bot_token"], target, part, parse_mode=parse_mode,
                 reply_to=reply_to if i == 0 else None, disable_preview=disable_preview, silent=silent,
+                reply_markup=telegram.inline_kb(buttons) if buttons and i == len(parts) - 1 else None,
             )
         except telegram.TelegramError as exc:
             raise _send_failed(lane, exc)
@@ -182,7 +229,7 @@ async def send(lane_slug: str, req: SendRequest, x_bridge_token: str = Header(de
     if auto_until > now and not text.startswith(AUTO_PREFIX):
         text = f"{AUTO_PREFIX}{text}"
     return await perform_send(lane, text, req.chat_id, req.parse_mode, req.reply_to_message_id,
-                              req.disable_web_page_preview, req.disable_notification)
+                              req.disable_web_page_preview, req.disable_notification, req.keyboard())
 
 
 SendAs = Literal["auto", "photo", "video", "audio", "voice", "animation", "document"]
@@ -888,6 +935,9 @@ async def webhook(
         raise HTTPException(status_code=403, detail="bad secret token")
     update = await request.json()
     if not isinstance(update, dict):
+        return {"ok": True}
+    if isinstance(update.get("callback_query"), dict):
+        await handle_callback_query(lane_slug, update["callback_query"])  # an inline button press
         return {"ok": True}
     # The bot's single webhook serves all of its lanes, so the operator chat of
     # any of them arrives here.

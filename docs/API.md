@@ -211,6 +211,7 @@ Optional fields (camelCase or snake_case; the default is plain text):
 | `replyToMessageId` | reply to that Telegram `messageId` (sent anyway if it was deleted); applies to the first part |
 | `disableWebPagePreview` | `true` = no link preview |
 | `disableNotification` | `true` = delivered silently (no sound/vibration) — for routine reminders |
+| `buttons` | inline buttons under the message — see [Inline buttons](#inline-buttons) |
 
 - A lane is **bound to exactly one chat** and posts only there. `chatId` is
   optional: omit it and the message goes to the bound chat; pass it and it must
@@ -231,6 +232,34 @@ Optional fields (camelCase or snake_case; the default is plain text):
   Telegram id of every part; `seq`/`updateId` are the first part's feed row.
 - The sent message is recorded as an `outgoing` row so other agents see it in
   their `/feed`.
+
+### Inline buttons
+
+`buttons` is a list of rows; each row is a list of buttons; each button has a
+`text` and **exactly one** of `callbackData` or `url`:
+
+```json
+{
+  "text": "Invoice 1001 — 10.00 EUR",
+  "buttons": [
+    [{"text": "✅ I paid", "callbackData": "paid:inv-1001"}],
+    [{"text": "Open invoice", "url": "https://billing.example.com/inv/1001"}]
+  ]
+}
+```
+
+- `callbackData`: 1–64 bytes of UTF-8 (Telegram's limit). A press is forwarded
+  to the lane's [callback webhook](#button-presses--the-callback-webhook).
+  `callback_data` is accepted too.
+- `url`: `http://` or `https://` only; Telegram opens it, nothing reaches the hub.
+- `text`: 1–64 characters. At most 10 rows and 8 buttons per row; no empty
+  rows. Anything else (an unknown field, both or neither of
+  `callbackData`/`url`) is a **422** and nothing is sent.
+- On a long message that is split, the buttons go under the **last** part.
+- A Messenger lane refuses `buttons` (**422**).
+- The hub never edits the message or removes the buttons: a button can be
+  pressed any number of times, by anyone in the chat. Make the receiving side
+  idempotent.
 
 ## `POST /{lane}/sendFile` — upload a file
 
@@ -292,7 +321,7 @@ that speaks Streamable HTTP works the same way.
 | Tool | Input | Does |
 |---|---|---|
 | `read_chat` | `unread?`, `after?`, `limit?` (≤ 200, default 30) | The merged `/feed` this lane may see, oldest first. Nothing = newest messages; `unread: true` = what is new since the last `unread` read (cursor kept on the hub, per lane); `after` = seq cursor. Returns `messages` (compact rows: `seq`, `messageId`, `date`, `from`, `fromUsername`, `fromIsBot`, `outgoing`, `text`, `media`, `dm`…), `nextCursor`, `more`. |
-| `send_message` | `text`, `replyToMessageId?`, `parseMode?`, `silent?`, `disablePreview?` | `/send` to the bound chat. |
+| `send_message` | `text`, `replyToMessageId?`, `parseMode?`, `silent?`, `disablePreview?`, `buttons?` | `/send` to the bound chat; `buttons` as in [Inline buttons](#inline-buttons). |
 | `send_file` | `filename`, `caption?`, `sendAs?` (default `auto`), `content?` or `contentBase64?`, `replyToMessageId?`, `parseMode?` | Photo, video, audio, voice note, GIF or document. With `content` (text) / `contentBase64` (≤ 1 MB) it is sent at once; without, it returns a one-time upload link and a `curl -F file=@<path>` command. |
 | `get_file` | `fileId` | An attachment from the chat: images ≤ 5 MB come back as an MCP `image` block; text files ≤ 50 KB as text; voice/audio/video notes as their transcript (queued if STT is on) plus a download link; video, GIF, PDF and the rest as a one-time download link with a `curl -o` command. |
 | `lane_info` | — | `/info`. |
@@ -353,6 +382,59 @@ answered live by Telegram:
 
 Telegram's push endpoint — called by Telegram, not by you. Authenticated with
 the per-lane secret via `X-Telegram-Bot-Api-Secret-Token`.
+
+## Button presses — the callback webhook
+
+When someone presses a `callbackData` button, Telegram tells the hub, and the
+lane bound to the button's chat forwards the press to its **callback
+webhook** — an https URL of the service that sent the buttons:
+
+```http
+POST https://billing.example.com/lanehub/press
+Content-Type: application/json
+X-LaneHub-Secret: <the lane's callback secret>
+
+{"data": "paid:inv-1001", "chatId": -1001234567890, "messageId": 4242,
+ "from": {"id": 123456789, "username": "alice", "name": "Alice Doe"}}
+```
+
+- `data` is the button's `callbackData`; `messageId` the message the button is
+  under; `from` the person who pressed (`username` may be `null`, `name` is
+  first + last name).
+- **Check `X-LaneHub-Secret`** against the secret you were given (a
+  constant-time compare) and refuse the request otherwise.
+- **Answer** within 5 seconds with HTTP 2xx and
+  `{"text": "Payment noted, thank you", "showAlert": false}`. The hub passes it
+  to Telegram's `answerCallbackQuery`: `text` (up to 200 characters) shows as a
+  toast to the person who pressed; `showAlert: true` shows it as a dialog they
+  close. An empty body, or no `text`, answers without a toast.
+- A **timeout, a network error or a non-2xx** answer shows
+  «Не получилось, попробуйте ещё раз» ("didn't work, try again"); the
+  message and button stay, so the person can press again.
+- **No webhook set:** the press is acknowledged silently (the spinner stops),
+  nothing is forwarded.
+- Presses are not stored in `/feed` or `/messages`.
+- Only presses in the lane's **bound** chat are forwarded, and only while the
+  hub receives the bot's updates (`receiveMode: hub` — a `send_only` bot's
+  presses go to whichever system owns its webhook).
+
+**Setting it up (admin).** In the panel: open the lane → *More settings* →
+*Button webhook*, paste the https URL, **Save**. Or over the admin API:
+
+```http
+PATCH /admin/api/lanes/{slug}
+{"callbackWebhook": "https://billing.example.com/lanehub/press"}
+```
+
+The first time a URL is set, the hub makes a secret
+(`secrets.token_urlsafe`) and returns it **once**, as `callbackSecret` in that
+answer — copy it into the service's configuration then. Lane listings only show
+`callbackWebhook` and `callbackSecretSet: true/false`; the secret is never
+shown again and never logged. Changing the URL keeps the secret.
+`{"rotateCallbackSecret": true}` makes a new one (returned once the same way;
+the old one stops being sent at once). `{"callbackWebhook": ""}` stops
+forwarding and deletes the secret. The URL must be `https://` (422 otherwise);
+a Messenger lane has no buttons (422).
 
 ## `GET /{lane}/wake` and `POST /{lane}/wake/ack` — resume a Claude session on @mention
 

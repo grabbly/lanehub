@@ -91,6 +91,18 @@ TOOLS: list[dict] = [
                 "parseMode": {"type": "string", "enum": ["HTML", "MarkdownV2"]},
                 "silent": {"type": "boolean", "description": "Deliver without a notification sound."},
                 "disablePreview": {"type": "boolean", "description": "No link preview."},
+                "buttons": {
+                    "type": "array",
+                    "description": "Rows of inline buttons under the message. Each button: {text, callbackData} "
+                                   "(the press goes to the lane's callback webhook) or {text, url}.",
+                    "items": {"type": "array", "items": {
+                        "type": "object",
+                        "properties": {"text": {"type": "string"}, "callbackData": {"type": "string"},
+                                       "url": {"type": "string"}},
+                        "required": ["text"],
+                        "additionalProperties": False,
+                    }},
+                },
             },
             "required": ["text"],
             "additionalProperties": False,
@@ -415,6 +427,7 @@ async def _send_message(ctx: dict, args: dict) -> dict:
             parseMode=_opt_enum(args, "parseMode", ["HTML", "MarkdownV2"]),
             disableNotification=bool(args.get("silent")),
             disableWebPagePreview=bool(args.get("disablePreview")),
+            buttons=args.get("buttons"),
         )
     except ValidationError as exc:
         raise _validation_error(exc)

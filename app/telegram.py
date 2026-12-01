@@ -95,6 +95,7 @@ async def send_message(
     reply_to: int | None = None,
     disable_preview: bool = False,
     silent: bool = False,
+    reply_markup: dict | None = None,
 ) -> dict:
     payload: dict[str, Any] = {"chat_id": chat_id, "text": text}
     if parse_mode:
@@ -107,6 +108,8 @@ async def send_message(
     if silent:
         # Delivered without a sound/vibration (routine reminders that must not ping every time).
         payload["disable_notification"] = True
+    if reply_markup:
+        payload["reply_markup"] = reply_markup
     return await tg_call(bot_token, "sendMessage", payload)
 
 
@@ -265,14 +268,19 @@ async def resolve_chat(bot_token: str, raw: str) -> dict:
             raise exc from None
 
 
-def _inline_kb(buttons: list[tuple[str, str]]) -> dict:
-    """One row of inline buttons as (label, callback_data) pairs."""
-    return {"inline_keyboard": [[{"text": t, "callback_data": d} for t, d in buttons]]}
+def inline_kb(rows: list[list[dict]]) -> dict:
+    """reply_markup for rows of inline buttons, each {"text"} plus one of
+    "callback_data" (pressing it sends a callback_query) or "url"."""
+    return {"inline_keyboard": [
+        [{k: b[k] for k in ("text", "callback_data", "url") if b.get(k) is not None} for b in row]
+        for row in rows
+    ]}
 
 
 async def send_buttons(bot_token: str, chat_id: str, text: str, buttons: list[tuple[str, str]]) -> dict:
-    return await tg_call(bot_token, "sendMessage",
-                         {"chat_id": chat_id, "text": text, "reply_markup": _inline_kb(buttons)})
+    """One row of (label, callback_data) buttons under `text`."""
+    kb = inline_kb([[{"text": t, "callback_data": d} for t, d in buttons]])
+    return await send_message(bot_token, chat_id, text, reply_markup=kb)
 
 
 async def edit_message(bot_token: str, chat_id: str, message_id: int, text: str) -> dict:
@@ -281,11 +289,20 @@ async def edit_message(bot_token: str, chat_id: str, message_id: int, text: str)
                          {"chat_id": chat_id, "message_id": message_id, "text": text})
 
 
-async def answer_callback(bot_token: str, callback_id: str, text: str = "") -> None:
+# answerCallbackQuery shows at most 200 characters.
+CALLBACK_TEXT_MAX = 200
+
+
+async def answer_callback(bot_token: str, callback_id: str, text: str = "", show_alert: bool = False) -> None:
+    """Stop the button's spinner; a non-empty `text` pops up as a toast (or,
+    with `show_alert`, as a dialog the user closes)."""
+    payload: dict[str, Any] = {"callback_query_id": callback_id, "text": text[:CALLBACK_TEXT_MAX]}
+    if show_alert:
+        payload["show_alert"] = True
     try:
-        await tg_call(bot_token, "answerCallbackQuery", {"callback_query_id": callback_id, "text": text})
+        await tg_call(bot_token, "answerCallbackQuery", payload)
     except TelegramError:
-        pass  # answering is best-effort; the decision is already recorded
+        pass  # best-effort: a press older than ~15 s can no longer be answered
 
 
 async def set_webhook(bot_token: str, url: str, secret: str) -> None:
@@ -317,7 +334,7 @@ async def get_webhook_info(bot_token: str) -> dict:
 async def get_updates(bot_token: str, offset: int | None, poll_timeout: int = 25) -> list[dict]:
     payload: dict[str, Any] = {
         "timeout": poll_timeout,
-        "allowed_updates": ["message", "channel_post"],
+        "allowed_updates": ["message", "channel_post", "callback_query"],
     }
     if offset is not None:
         payload["offset"] = offset

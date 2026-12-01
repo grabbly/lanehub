@@ -76,7 +76,7 @@ class FakeTG:
         if method == "setWebhook":
             self.webhooks[bot_token] = payload.get("url", "")
             return True
-        if method == "setMyCommands":
+        if method in ("setMyCommands", "answerCallbackQuery"):
             return True
         if method == "deleteWebhook":
             self.webhooks.pop(bot_token, None)

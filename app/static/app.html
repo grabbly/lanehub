@@ -1688,6 +1688,13 @@ function createLaneDetailHTML(l, chatId, titleOf, isUnboundBlock) {
           <span class="help">old token dies at once</span>
         </div>
         <div class="inline">
+          <span style="font-size:13px; color:var(--muted); min-width:90px;">Button webhook:</span>
+          <input class="txt mono" style="max-width:260px; padding:4px 8px;" value="${esc(l.callbackWebhook || '')}" placeholder="https://… (empty = off)" data-cb-hook autocomplete="off">
+          <button class="btn sm" data-act="save-cb-hook">Save</button>
+          ${l.callbackSecretSet ? '<button class="btn sm" data-act="rotate-cb-secret">New secret</button>' : ''}
+          <span class="help">inline button presses are sent here with X-LaneHub-Secret</span>
+        </div>
+        <div class="inline">
           <span style="font-size:13px; color:var(--muted); min-width:90px;">Session log:</span>
           <button class="btn sm" data-act="open-log">Session log</button>
         </div>
@@ -1918,6 +1925,48 @@ function wireLaneDetailEvents(wrap, l, titleOf) {
         body: JSON.stringify({ operatorChatId: val }),
       });
       toast('Debug chat saved');
+      await loadLanes();
+    } catch (err) { setErr(err.message); }
+  });
+
+  // Button webhook: the secret comes back once, when it is made
+  const showCbSecret = async secret => {
+    if (!secret) return;
+    const ok = await confirmDlg({
+      title: 'Button webhook secret',
+      message: `Give this secret to the service behind the webhook. It is shown only now.\n\n${secret}`,
+      confirmText: 'Copy',
+    });
+    if (ok) copy(secret, 'Secret copied');
+  };
+  wrap.querySelector('[data-act="save-cb-hook"]')?.addEventListener('click', async () => {
+    const val = wrap.querySelector('[data-cb-hook]').value.trim();
+    setErr('');
+    try {
+      const res = await api(`/admin/api/lanes/${l.slug}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ callbackWebhook: val }),
+      });
+      toast(val ? 'Button webhook saved' : 'Button webhook removed');
+      await showCbSecret(res.callbackSecret);
+      await loadLanes();
+    } catch (err) { setErr(err.message); }
+  });
+  wrap.querySelector('[data-act="rotate-cb-secret"]')?.addEventListener('click', async () => {
+    const ok = await confirmDlg({
+      title: 'New button webhook secret',
+      message: 'The old secret stops being sent at once. The service behind the webhook must switch to the new one.',
+      confirmText: 'Make new secret',
+      danger: true,
+    });
+    if (!ok) return;
+    setErr('');
+    try {
+      const res = await api(`/admin/api/lanes/${l.slug}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ rotateCallbackSecret: true }),
+      });
+      await showCbSecret(res.callbackSecret);
       await loadLanes();
     } catch (err) { setErr(err.message); }
   });
