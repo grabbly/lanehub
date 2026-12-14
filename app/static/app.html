@@ -414,7 +414,11 @@
       <div class="logo">🛤</div>
       <h1 style="margin:6px 0 0;font-size:22px;">LaneHub</h1>
       <p class="help" style="margin:0;">Sign in to manage your team chats and bots.</p>
-      <input class="sr-only" type="text" name="username" value="operator" autocomplete="username" tabindex="-1" aria-hidden="true">
+      <!-- A visible login field: Safari and other password managers treat a lone
+           password field (or one next to a hidden username) as a sign-up form and
+           offer to generate a new password instead of filling the saved one.
+           The hub has a single operator, so the server ignores this value. -->
+      <input class="txt" id="login-user" type="text" name="username" value="operator" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="Login" aria-label="Login">
       <input class="txt" id="login-password" type="password" name="password" autocomplete="current-password" placeholder="Password" aria-label="Password">
       <button class="btn primary" id="login-btn" type="submit" style="justify-content:center;padding:10px;">Sign in</button>
       <div class="error" id="login-error"></div>
