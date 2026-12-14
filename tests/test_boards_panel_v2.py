@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import contextlib
 import sqlite3
 import time
 from datetime import datetime, timezone
@@ -91,7 +92,7 @@ def test_upgrade_path_from_old_schema(tmp_path, monkeypatch):
         pass
 
     # Verify new columns exist
-    with sqlite3.connect(str(db_file)) as c:
+    with contextlib.closing(sqlite3.connect(str(db_file))) as c:
         b_cols = [r[1] for r in c.execute("PRAGMA table_info(boards)").fetchall()]
         assert "status_i18n" in b_cols
         assert "status_updated_at" in b_cols
@@ -429,7 +430,7 @@ def test_client_data_json_structure_and_privacy(boards_client):
 
     from app.config import settings
 
-    with sqlite3.connect(str(settings.db_path)) as conn:
+    with contextlib.closing(sqlite3.connect(str(settings.db_path))) as conn:
         conn.execute("UPDATE board_tasks SET archived_at = ? WHERE id IN (?, ?)", (ts_oct, t_oct1["id"], t_oct2["id"]))
         conn.execute("UPDATE board_tasks SET archived_at = ? WHERE id = ?", (ts_sep, t_sep["id"]))
         conn.execute("UPDATE board_tasks SET archived_at = ? WHERE id = ?", (ts_oct, t_hidden["id"]))
