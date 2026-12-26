@@ -71,6 +71,8 @@ class FakeTG:
                 return {"id": int(cid), "title": "Test chat", "type": "supergroup"}
             from app.telegram import TelegramError
             raise TelegramError("Bad Request: chat not found")
+        if method == "getChatMemberCount":
+            return 3
         if method == "getChatMember":
             return {"status": self.member_status, "user": {"id": payload["user_id"], "is_bot": True}}
         if method == "setWebhook":

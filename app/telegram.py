@@ -235,6 +235,12 @@ def bot_id_from_token(bot_token: str) -> int | None:
     return int(head) if head.isdigit() else None
 
 
+def migrated_to(exc: TelegramError) -> int | None:
+    """The supergroup id Telegram names when a call hits the id of a basic
+    group that was upgraded, else None."""
+    return (exc.payload.get("parameters") or {}).get("migrate_to_chat_id")
+
+
 def is_numeric_chat_id(value: str | None) -> bool:
     """True for a numeric chat id ('-100123…', '4242'); False for '@name' / ''."""
     v = (value or "").strip()
@@ -252,11 +258,21 @@ async def resolve_chat(bot_token: str, raw: str) -> dict:
     id is wrong)."""
     raw = raw.strip()
     try:
-        return await get_chat(bot_token, raw)
+        chat = await get_chat(bot_token, raw)
+        if chat.get("type") == "group":
+            # getChat still answers for the old id of an upgraded group;
+            # getChatMemberCount is what fails there and names the new id.
+            try:
+                await tg_call(bot_token, "getChatMemberCount", {"chat_id": raw})
+            except TelegramError as exc:
+                moved = migrated_to(exc)
+                if moved:
+                    return await get_chat(bot_token, str(moved))
+        return chat
     except TelegramError as exc:
         # A basic group upgraded to a supergroup (first admin promotion) answers
         # with the new id — follow it instead of failing on the old one.
-        moved = (exc.payload.get("parameters") or {}).get("migrate_to_chat_id")
+        moved = migrated_to(exc)
         if moved:
             return await get_chat(bot_token, str(moved))
         digits = raw.lstrip("-")

@@ -17,6 +17,7 @@ which Telegram authenticates with X-Telegram-Bot-Api-Secret-Token).
 from __future__ import annotations
 
 import json
+import logging
 import secrets as pysecrets
 import time
 
@@ -50,6 +51,8 @@ from .runtime import (
     runtime,
     webhook_lost,
 )
+
+LOG = logging.getLogger("lanehub.bridge")
 
 router = APIRouter()
 
@@ -159,6 +162,23 @@ def _send_failed(lane: dict, exc: telegram.TelegramError) -> HTTPException:
     return HTTPException(status_code=502, detail=str(exc))
 
 
+async def _follow_upgrade(target: str, call):
+    """Run `call(chat_id)`, a send to the lane's chat. If Telegram answers that
+    the group became a supergroup, rebind to the id it names and send once more:
+    the hub gets no service message about it when the lane was bound after the
+    upgrade or the bot wasn't receiving then. A refused send posted nothing, so
+    repeating it can't post twice."""
+    try:
+        return await call(target)
+    except telegram.TelegramError as exc:
+        moved = telegram.migrated_to(exc)
+        if not moved:
+            raise
+        slugs = db.migrate_chat(int(target), int(moved))
+        LOG.info("chat %s migrated to %s (send refused); rebound lanes %s", target, moved, slugs)
+        return await call(str(moved))
+
+
 _record_outgoing = record_outgoing
 
 
@@ -196,13 +216,15 @@ async def perform_send(
     message_ids: list[int] = []
     for i, part in enumerate(parts):
         try:
-            result = await telegram.send_message(
-                lane["bot_token"], target, part, parse_mode=parse_mode,
-                reply_to=reply_to if i == 0 else None, disable_preview=disable_preview, silent=silent,
+            result = await _follow_upgrade(target, lambda chat: telegram.send_message(
+                lane["bot_token"], chat, part, parse_mode=parse_mode,
+                reply_to=reply_to if i == 0 and chat == target else None,  # old message ids are void there
+                disable_preview=disable_preview, silent=silent,
                 reply_markup=telegram.inline_kb(buttons) if buttons and i == len(parts) - 1 else None,
-            )
+            ))
         except telegram.TelegramError as exc:
             raise _send_failed(lane, exc)
+        target = str((result.get("chat") or {}).get("id") or target)  # the next parts go straight to the new id
         if first is None:
             first = result
         message_ids.append(result.get("message_id"))
@@ -269,10 +291,10 @@ async def perform_send_file(
     name = (name or "file").rsplit("/", 1)[-1] or "file"
     mime = telegram.guess_mime(name, mime) if send_as else (mime or "application/octet-stream")
     try:
-        result = await telegram.send_file(
-            lane["bot_token"], target, name, content, mime, caption=caption,
-            parse_mode=parse_mode, reply_to=reply_to, as_document=as_document, send_as=send_as,
-        )
+        result = await _follow_upgrade(target, lambda chat: telegram.send_file(
+            lane["bot_token"], chat, name, content, mime, caption=caption, parse_mode=parse_mode,
+            reply_to=reply_to if chat == target else None, as_document=as_document, send_as=send_as,
+        ))
     except telegram.TelegramError as exc:
         raise _send_failed(lane, exc)
     media = telegram.extract_media(result)

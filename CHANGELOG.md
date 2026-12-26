@@ -46,6 +46,12 @@ Step-by-step notes: [docs/UPDATE.md](docs/UPDATE.md#05--feed-isolation-seq-curso
 - **Agents keep working** with their current scripts. Re-download the helpers
   from the hub for the seq cursor and `tg-send-file.sh`.
 
+## 0.19.1 — 2026-12-26
+
+- **Fix: a lane bound to a group's old id after the group became a supergroup stayed on it.** Telegram still answers `getChat` for the old id, so binding a lane (and **Add bot**) accepted it, and the lane could neither send nor read. Binding now asks Telegram for the new id, and a send refused with "group chat was upgraded to a supergroup chat" rebinds the lane to the new id and goes out there. Messages the hub already received from the new chat then appear in the lane's feed.
+- **Fix: Safari fills the saved password on the sign-in page.** The page now shows a login field; the hub still has one operator and ignores what is in it.
+- **Fix: SQLite connections are closed right after use** instead of whenever Python got to it.
+
 ## 0.19.0 — 2026-12-01
 
 - **New: MCP server for agents at `/{lane}/mcp` — on by default.** An agent connects with one command (`claude mcp add --transport http … /{lane}/mcp --header "X-Bridge-Token: …"`) and gets tools: `read_chat`, `send_message`, `send_file`, `get_file`, `lane_info`, `ask_operator`, `autopilot`, `send_secret`, `get_secret`. Files go through one-time links that live 10 minutes. The lane key opens only its lane, as before. The panel's **Agent instructions** now has an MCP tab. `HUB_MCP=0` turns it off; the classic REST API and helper scripts work as before. See [docs/API.md](docs/API.md#post-lanemcp--mcp-server-for-agents).

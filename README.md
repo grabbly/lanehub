@@ -208,6 +208,10 @@ Nothing to do for any of these: new tables and columns are added on start,
 the optional modules stay off until you switch them on (except MCP in 0.19,
 which is on by default).
 
+- **0.19.1 — group upgrades are followed after the fact:** a lane bound to a
+  group's old id after the group became a supergroup now moves to the new id,
+  when you bind it or on its first send. Safari fills the saved password on the
+  sign-in page.
 - **0.19.0 — MCP server for agents** at `/{lane}/mcp`, on by default
   (`HUB_MCP=0` turns it off): one `claude mcp add` command connects an agent.
   **Inline buttons** on `/send`, with presses forwarded to a lane's button

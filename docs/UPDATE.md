@@ -76,6 +76,12 @@ itself and silently takes every update away from the new hub. So:
 
 ## Version-specific notes
 
+### 0.19.1 — lanes stuck on a group's old id
+
+Nothing to do by hand. If a lane's sends fail with "group chat was upgraded to a
+supergroup chat", update: its next send moves the lane to the new chat id and
+goes out. To move it without posting, save the chat id again in the lane card.
+
 ### 0.19.0 — MCP, buttons, Meet lanes
 
 Back up `data/hub.db` first, as always. New columns and a table are added on
