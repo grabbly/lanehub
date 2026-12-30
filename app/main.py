@@ -29,8 +29,7 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 STATIC_DIR = Path(__file__).parent / "static"
 SCRIPTS_DIR = Path(__file__).parent.parent / "scripts"
 WATCHER_FILE = SCRIPTS_DIR / "telegram_watch.py"
-# Helper scripts served from the hub so an agent gets the exact versions that
-# match this hub (the recipe curls them into the project dir).
+
 # The panel shows every lane key: it runs only its own code, talks only to its
 # own hub and can't be framed.
 PANEL_HEADERS = {
@@ -44,6 +43,8 @@ PANEL_HEADERS = {
     "Referrer-Policy": "no-referrer",
 }
 
+# Helper scripts served from the hub so an agent gets the exact versions that
+# match this hub (the recipe curls them into the project dir).
 HELPERS = {
     "tg-fetch.sh": "read the team chat",
     "tg-report.sh": "post to the team chat",

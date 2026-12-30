@@ -76,7 +76,7 @@ itself and silently takes every update away from the new hub. So:
 
 ## Version-specific notes
 
-### Unreleased — autopilot works for the owner only
+### 0.20.0 — autopilot works for the owner only
 
 - **Set the owner** (Telegram username) in every bot card that uses autopilot.
   Everyone else gets read-only answers, and so does everybody on a lane without

@@ -1,5 +1,13 @@
 # Changelog
 
+## Before you update to 0.20 (from 0.19.x or earlier)
+
+- **Set an owner on every bot card that uses autopilot** (Telegram username).
+  Only the owner's messages make autopilot change things; without an owner
+  everybody gets read-only answers.
+- **Update the watcher together with the hub:** reinstall the Mac app, or
+  re-download `watcher.py`.
+
 ## Before you update to 0.8 (from 0.7.x or earlier)
 
 - **Mentions are answered only while autopilot is ON.** Until now a running
@@ -46,7 +54,7 @@ Step-by-step notes: [docs/UPDATE.md](docs/UPDATE.md#05--feed-isolation-seq-curso
 - **Agents keep working** with their current scripts. Re-download the helpers
   from the hub for the seq cursor and `tg-send-file.sh`.
 
-## Unreleased
+## 0.20.0 — 2026-12-30
 
 - **Autopilot does work only for the lane's owner.** The owner is the Telegram username in the bot card. Their messages run as before. Anyone else in the chat gets an answer from a separate read-only run (project files only: no commands, no edits, no MCP), and only the owner's ok starts a change. **Set the owner in the bot card**: without one everybody gets read-only answers. `/wake` and `/operator-inbox` now return `isOwner`. Update the hub and the watcher together: with an older hub the new watcher treats everyone as not the owner.
 - **The Mac app carries its own watcher** and no longer downloads it from the hub; reinstall the app to update it.

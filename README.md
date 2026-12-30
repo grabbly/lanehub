@@ -202,12 +202,18 @@ Already running an older version? See [docs/UPDATE.md](docs/UPDATE.md) — it's
 `git pull` + `docker compose up -d --build`; any schema migration runs by
 itself on start.
 
-## What's new in 0.9–0.19
+## What's new in 0.9–0.20
 
-Nothing to do for any of these: new tables and columns are added on start,
+Nothing to do for any of these except 0.20 (set an owner, update the watcher): new tables and columns are added on start,
 the optional modules stay off until you switch them on (except MCP in 0.19,
 which is on by default).
 
+- **0.20.0 — autopilot works for the lane's owner only:** everyone else gets
+  read-only answers. Set the owner (Telegram username) in each bot card and
+  update the watcher or the Mac app, which now carries its own watcher. Sign-in
+  is limited per address, the panel runs only its own code, and the interactive
+  API docs are off by default (`HUB_API_DOCS=1`). See
+  [docs/UPDATE.md](docs/UPDATE.md#0200--autopilot-works-for-the-owner-only).
 - **0.19.1 — group upgrades are followed after the fact:** a lane bound to a
   group's old id after the group became a supergroup now moves to the new id,
   when you bind it or on its first send. Safari fills the saved password on the
