@@ -1113,11 +1113,9 @@
 <!-- ================= JAVASCRIPT ================= -->
 <script>
 const $ = id => document.getElementById(id);
-const esc = s => {
-  const d = document.createElement('span');
-  d.textContent = s ?? '';
-  return d.innerHTML;
-};
+// Safe both as element text and inside a quoted attribute.
+const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ESC[c]);
 
 let sessionState = null;
 let lanes = [];
@@ -3058,7 +3056,8 @@ function renderSettings() {
   $('set-delivery-mode').textContent = sessionState.deliveryMode === 'webhook'
     ? 'Webhook · one per bot, set automatically'
     : 'Polling';
-  $('set-ver').innerHTML = `${esc(sessionState.version)} · <a href="https://github.com/grabbly/lanehub" target="_blank" rel="noopener" style="color:var(--accent)">GitHub</a>`;
+  $('set-ver').innerHTML = `${esc(sessionState.version)} · <a href="https://github.com/grabbly/lanehub" target="_blank" rel="noopener" style="color:var(--accent)">GitHub</a>`
+    + ' · <a href="https://iswish.acebox.eu/demo.html?site=000e4d60" target="_blank" rel="noopener noreferrer" style="color:var(--accent)">Wishes &amp; Issues</a>';
 }
 
 // Persist how-it-works disclosure
@@ -4630,8 +4629,5 @@ setSkin(savedSkin);
 boot();
 </script>
 
-<!-- Issue reporting widget (iswish) -->
-<div id="issues-widget"></div>
-<script src="https://iswish.acebox.eu/embed.js" data-site-id="000e4d60" data-api-base="https://iswish.acebox.eu"></script>
 </body>
 </html>

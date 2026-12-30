@@ -143,45 +143,12 @@ final class AppModel: ObservableObject {
         return dict
     }
 
-    // MARK: - Watcher Download
+    // MARK: - Watcher
 
-    static func downloadWatcher(from base: String, completion: @escaping (Result<URL, Error>) -> Void) {
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let appDir = appSupport.appendingPathComponent("LaneHub Autopilot", isDirectory: true)
-        try? FileManager.default.createDirectory(at: appDir, withIntermediateDirectories: true)
-        let watcherURL = appDir.appendingPathComponent("watcher.py")
-
-        let cleanBase = base.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        guard let url = URL(string: "\(cleanBase)/watcher.py") else {
-            if FileManager.default.fileExists(atPath: watcherURL.path) {
-                completion(.success(watcherURL))
-            } else {
-                completion(.failure(NSError(domain: "LaneHub", code: -1, userInfo: [NSLocalizedDescriptionKey: "Invalid base URL: \(base)"])))
-            }
-            return
-        }
-
-        var req = URLRequest(url: url)
-        req.timeoutInterval = 10.0
-
-        let task = URLSession.shared.dataTask(with: req) { data, response, error in
-            if let data = data, let http = response as? HTTPURLResponse, http.statusCode == 200, !data.isEmpty {
-                do {
-                    try data.write(to: watcherURL, options: .atomic)
-                    completion(.success(watcherURL))
-                    return
-                } catch {
-                    // Fall back to existing if write fails
-                }
-            }
-            if FileManager.default.fileExists(atPath: watcherURL.path) {
-                completion(.success(watcherURL))
-            } else {
-                let err = error ?? NSError(domain: "LaneHub", code: -1, userInfo: [NSLocalizedDescriptionKey: "Failed to download watcher.py and no cached copy found"])
-                completion(.failure(err))
-            }
-        }
-        task.resume()
+    /// The watcher built into the app (macos/build.sh copies it in). Never
+    /// downloaded: what runs on this Mac must not depend on what a hub serves.
+    static var bundledWatcher: URL? {
+        Bundle.main.url(forResource: "watcher", withExtension: "py")
     }
 
     // MARK: - Project Actions
@@ -223,20 +190,14 @@ final class AppModel: ObservableObject {
                 return
             }
 
-            AppModel.downloadWatcher(from: cleanBase) { [weak self] result in
-                guard let self = self else { return }
-                switch result {
-                case .failure(let err):
-                    DispatchQueue.main.async {
-                        project.attention = "couldn't download the watcher"
-                        self.refreshPulse()
-                        self.showAlert(title: "Watcher Download Error", message: err.localizedDescription)
-                    }
-                case .success(let watcherURL):
-                    DispatchQueue.main.async {
-                        self.runProcess(for: project, watcherURL: watcherURL, hours: hours)
-                    }
+            DispatchQueue.main.async {
+                guard let watcherURL = AppModel.bundledWatcher else {
+                    project.attention = "the app is incomplete, reinstall it"
+                    self.refreshPulse()
+                    self.showAlert(title: "Autopilot didn't start", message: "watcher.py is missing from the app. Reinstall LaneHub Autopilot.")
+                    return
                 }
+                self.runProcess(for: project, watcherURL: watcherURL, hours: hours)
             }
         }
         task.resume()

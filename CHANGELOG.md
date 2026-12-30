@@ -46,6 +46,14 @@ Step-by-step notes: [docs/UPDATE.md](docs/UPDATE.md#05--feed-isolation-seq-curso
 - **Agents keep working** with their current scripts. Re-download the helpers
   from the hub for the seq cursor and `tg-send-file.sh`.
 
+## Unreleased
+
+- **Autopilot does work only for the lane's owner.** The owner is the Telegram username in the bot card. Their messages run as before. Anyone else in the chat gets an answer from a separate read-only run (project files only: no commands, no edits, no MCP), and only the owner's ok starts a change. **Set the owner in the bot card**: without one everybody gets read-only answers. `/wake` and `/operator-inbox` now return `isOwner`. Update the hub and the watcher together: with an older hub the new watcher treats everyone as not the owner.
+- **The Mac app carries its own watcher** and no longer downloads it from the hub; reinstall the app to update it.
+- **The panel runs only its own code.** The embedded feedback widget is now a plain link in Settings, and the page sends a Content-Security-Policy and can't be framed.
+- **Sign-in:** ten wrong passwords from one address pause sign-in there for up to 15 minutes, and the session cookie is `Secure` over HTTPS. Your proxy must set `X-Forwarded-For` and `X-Forwarded-Proto`.
+- **`/docs`, `/redoc` and `/openapi.json` are off by default**; `HUB_API_DOCS=1` turns them on. The reference is [docs/API.md](docs/API.md).
+
 ## 0.19.1 — 2026-12-26
 
 - **Fix: a lane bound to a group's old id after the group became a supergroup stayed on it.** Telegram still answers `getChat` for the old id, so binding a lane (and **Add bot**) accepted it, and the lane could neither send nor read. Binding now asks Telegram for the new id, and a send refused with "group chat was upgraded to a supergroup chat" rebinds the lane to the new id and goes out there. Messages the hub already received from the new chat then appear in the lane's feed.

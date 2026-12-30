@@ -35,6 +35,7 @@ from .autopilot import (
     handle_incoming_update_commands,
     is_autopilot_command,
     is_autopilot_on,
+    is_owner,
     record_outgoing,
     set_autopilot_off,
     set_autopilot_on,
@@ -594,6 +595,9 @@ async def wake(lane_slug: str, x_bridge_token: str = Header(default="")) -> dict
             "wake": True,
             "wakeId": _wake_id(lane, mention),
             "from": mention.get("from"),
+            # only the owner's messages may make the agent change things
+            "isOwner": is_owner(lane, mention.get("fromUsername")),
+            "owner": db.get_lane_state(lane_slug, "autopilot_owner") or None,
             "text": mention.get("text"),
             "chatId": mention.get("chatId"),
             "sessionId": session_id,
@@ -742,6 +746,7 @@ async def operator_inbox(lane_slug: str, x_bridge_token: str = Header(default=""
         "id": m["id"],
         "text": m["text"],
         "from": m["from_user"],
+        "isOwner": bool(m["trusted"]),
         "sessionId": db.get_lane_state(lane_slug, "claude_session_id"),
         # True only when this message answers a question the bot itself asked, so
         # the bot may finish the task and post to the team chat. Otherwise the
@@ -934,7 +939,10 @@ async def _handle_operator_chat(lane_slug: str, lane: dict, update: dict) -> boo
     if text.startswith("/"):
         return True  # unknown slash command -> ignore
     # plain operator message -> queue it for the bot's session (private channel)
-    db.add_operator_msg(lane_slug, text, frm.get("username") or frm.get("first_name") or "operator", int(time.time()))
+    # In a private chat with the bot only the operator can write; in a group, only the owner counts.
+    trusted = (msg.get("chat") or {}).get("type") == "private" or is_owner(lane, frm.get("username"))
+    db.add_operator_msg(lane_slug, text, frm.get("username") or frm.get("first_name") or "operator",
+                        int(time.time()), trusted)
     try:
         await telegram.send_message(lane["bot_token"], op_chat, "🕓 принял, думаю…")
     except telegram.TelegramError:

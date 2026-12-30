@@ -76,6 +76,17 @@ itself and silently takes every update away from the new hub. So:
 
 ## Version-specific notes
 
+### Unreleased — autopilot works for the owner only
+
+- **Set the owner** (Telegram username) in every bot card that uses autopilot.
+  Everyone else gets read-only answers, and so does everybody on a lane without
+  an owner or on a Messenger lane.
+- **Update the watcher too:** reinstall the Mac app, or re-download `watcher.py`.
+- `extra_args` / `CLAUDE_ARGS` now apply to the owner's messages only.
+- `/docs` and `/openapi.json` answer 404 unless `HUB_API_DOCS=1`.
+- Behind a proxy, check that it sets `X-Forwarded-For` and `X-Forwarded-Proto`:
+  the sign-in limit counts per address, the `Secure` cookie needs the protocol.
+
 ### 0.19.1 — lanes stuck on a group's old id
 
 Nothing to do by hand. If a lane's sends fail with "group chat was upgraded to a

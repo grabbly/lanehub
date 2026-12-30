@@ -47,6 +47,12 @@ class Settings:
     # watcher was off, the chat moved on); the owner is told instead. 0 = no limit.
     wake_max_age_hours: float = field(default_factory=lambda: float(_env("HUB_WAKE_MAX_AGE_HOURS", "24")))
 
+    # Interactive API docs (/docs, /redoc, /openapi.json). Off by default: they
+    # list every route of the hub to anyone who asks. docs/API.md is the reference.
+    api_docs: bool = field(
+        default_factory=lambda: _env("HUB_API_DOCS").lower() in ("1", "true")
+    )
+
     # webhook | polling | off. Default: webhook when public_base_url is set,
     # polling otherwise. "off" disables Telegram delivery (used in tests).
     delivery_mode: str = field(default_factory=lambda: _env("HUB_DELIVERY_MODE"))

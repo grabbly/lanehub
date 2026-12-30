@@ -116,6 +116,17 @@ def parse_autopilot_command(text: str) -> dict | None:
     }
 
 
+def is_owner(lane: dict, username: str | None) -> bool:
+    """Whether a Telegram @username is the lane's autopilot owner — the one
+    person whose messages may make the agent change things. Only for usernames
+    Telegram itself reported: a display name can be anything. False while the
+    lane has no owner, and on a Messenger lane (names there prove nothing)."""
+    owner = (db.get_lane_state(lane["slug"], "autopilot_owner") or "").lstrip("@").strip().lower()
+    if not owner or (lane.get("transport") or "telegram") != "telegram":
+        return False
+    return (username or "").lstrip("@").lower() == owner
+
+
 def is_autopilot_on(lane_slug: str, now: int | None = None) -> bool:
     if now is None:
         now = int(time.time())

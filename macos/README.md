@@ -39,7 +39,8 @@ This creates:
    - Choose **Add project…** and pick your repository/project folder containing `.lanehub.env`.
 2. **Start Autopilot**:
    - Click **Start (8 h)** under your project.
-   - The app enables autopilot on the hub and launches the watcher as a child process.
+   - The app enables autopilot on the hub and launches its built-in watcher as a child process
+     (it is never downloaded from a hub; reinstall the app to update it).
    - Autopilot output is logged to `.lanehub-autopilot.log` inside the project folder.
 3. **Stop Autopilot**:
    - Click **Stop** under the project, or anyone in the chat can run `/autopilot @bot off`.

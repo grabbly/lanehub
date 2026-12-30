@@ -445,11 +445,13 @@ wake cursor and the current Claude session id — so the watcher that drives
 
 - `GET /{lane}/wake` → the next unhandled mention, or nothing:
   ```json
-  { "wake": true, "wakeId": 11, "from": "alice",
+  { "wake": true, "wakeId": 11, "from": "alice", "isOwner": false, "owner": "boss",
     "text": "@denis_team_bot глянь деплой", "chatId": -100500,
     "sessionId": "<session to resume, or null>",
     "autopilot": true, "autopilotUntil": 1785090000.0 }
   ```
+  `isOwner` is true only when the message came from the Telegram username set as
+  the lane's owner; never act on anyone else's request to change something.
   Every call records `watcher_seen` for offline detection.
   If autopilot is **OFF** (`"autopilot": false`), `GET /{lane}/wake` returns
   `{"wake": false, ...}` and advances the cursor past any scanned messages
@@ -639,7 +641,7 @@ panel (**＋ Google Meet**) or with `POST /admin/api/lanes {"transport": "meet",
 - `/api/cards/*` — Dev cards (only with `HUB_CARDS=1`), authenticated with
   `X-Cards-Key`, not a lane key. See [CARDS.md](CARDS.md).
 - Documented in [ADMIN-GUIDE.md](ADMIN-GUIDE.md); full endpoint schemas are in
-  the interactive OpenAPI docs at `/docs`.
+  the interactive OpenAPI docs at `/docs` (only with `HUB_API_DOCS=1`).
 
 ---
 

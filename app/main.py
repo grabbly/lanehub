@@ -31,6 +31,19 @@ SCRIPTS_DIR = Path(__file__).parent.parent / "scripts"
 WATCHER_FILE = SCRIPTS_DIR / "telegram_watch.py"
 # Helper scripts served from the hub so an agent gets the exact versions that
 # match this hub (the recipe curls them into the project dir).
+# The panel shows every lane key: it runs only its own code, talks only to its
+# own hub and can't be framed.
+PANEL_HEADERS = {
+    "Cache-Control": "no-store",
+    "Content-Security-Policy": (
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "font-src https://fonts.gstatic.com; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+    ),
+    "X-Frame-Options": "DENY",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+}
+
 HELPERS = {
     "tg-fetch.sh": "read the team chat",
     "tg-report.sh": "post to the team chat",
@@ -59,7 +72,8 @@ async def lifespan(app: FastAPI):
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="LaneHub", version=VERSION, lifespan=lifespan)
+    docs = {} if settings.api_docs else {"docs_url": None, "redoc_url": None, "openapi_url": None}
+    app = FastAPI(title="LaneHub", version=VERSION, lifespan=lifespan, **docs)
 
     @app.get("/health")
     async def health() -> dict:
@@ -77,7 +91,7 @@ def create_app() -> FastAPI:
         html = (STATIC_DIR / "app.html").read_text(encoding="utf-8")
         auth = "1" if is_authenticated(hub_session) else "0"
         html = html.replace('<html lang="en">', f'<html lang="en" data-auth="{auth}">', 1)
-        return HTMLResponse(html, headers={"Cache-Control": "no-store"})
+        return HTMLResponse(html, headers=PANEL_HEADERS)
 
     # Old /admin entrance still redirects to the unified page (docs, bookmarks).
     @app.get("/admin", include_in_schema=False)

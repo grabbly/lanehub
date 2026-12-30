@@ -200,6 +200,10 @@ def _ensure_columns(conn: sqlite3.Connection) -> None:
     cols = {r["name"] for r in conn.execute("PRAGMA table_info(lane_logs)")}
     if "cost_usd" not in cols:
         conn.execute("ALTER TABLE lane_logs ADD COLUMN cost_usd REAL NOT NULL DEFAULT 0")
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(operator_inbox)")}
+    if "trusted" not in cols:
+        # 1 = written by the lane's owner or in the operator's private chat
+        conn.execute("ALTER TABLE operator_inbox ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0")
     cols = {r["name"] for r in conn.execute("PRAGMA table_info(messages)")}
     if "media" not in cols:
         # JSON attachment descriptor (see telegram.extract_media); NULL for text.
@@ -487,11 +491,11 @@ def spend_windows(slug: str | None, now: int) -> dict:
 # --- operator inbox (operator -> bot session, private two-way channel) ----
 
 
-def add_operator_msg(lane_slug: str, text: str, from_user: str, ts: int) -> None:
+def add_operator_msg(lane_slug: str, text: str, from_user: str, ts: int, trusted: bool = False) -> None:
     with connect() as conn:
         conn.execute(
-            "INSERT INTO operator_inbox(lane_slug, text, from_user, ts) VALUES(?, ?, ?, ?)",
-            (lane_slug, text[:4000], from_user or "operator", ts),
+            "INSERT INTO operator_inbox(lane_slug, text, from_user, ts, trusted) VALUES(?, ?, ?, ?, ?)",
+            (lane_slug, text[:4000], from_user or "operator", ts, int(trusted)),
         )
 
 
@@ -499,7 +503,7 @@ def next_operator_msg(lane_slug: str) -> dict | None:
     """Oldest unhandled operator message for a lane."""
     with connect() as conn:
         r = conn.execute(
-            "SELECT id, text, from_user, ts FROM operator_inbox "
+            "SELECT id, text, from_user, ts, trusted FROM operator_inbox "
             "WHERE lane_slug = ? AND status = 'pending' ORDER BY id LIMIT 1",
             (lane_slug,),
         ).fetchone()

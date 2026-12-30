@@ -234,8 +234,8 @@ gets the `claude mcp add` line on top when MCP is on.
 - **The watcher doesn't change.** It still polls `/wake`, runs
   `claude --resume <id> -p "<mention>"` in the project folder and acks. The
   resumed session loads the project's local MCP config, so it answers with
-  `send_message`. The watcher runs `claude` with `bypassPermissions` by
-  default, so the tools need no extra permission; with a custom
+  `send_message`. For the owner's messages the watcher runs `claude` with
+  `bypassPermissions` by default, so the tools need no extra permission; with a custom
   `--permission-mode` in `extra_args`, add `--allowedTools mcp__lanehub`.
 - Both ways can live side by side in one project; they read the same feed.
 

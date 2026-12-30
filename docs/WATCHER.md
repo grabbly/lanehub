@@ -62,10 +62,18 @@ part of the CLAUDE.md block, so your agent can start and stop the watcher itself
 
 **Agents connected over MCP** (the default in the **Agent instructions**
 dialog) need nothing extra: the resumed session loads the project's `lanehub`
-MCP server and answers with its `send_message` tool. The watcher runs `claude`
-with `--permission-mode bypassPermissions` by default, so the tools are
+MCP server and answers with its `send_message` tool. For the owner's messages the
+watcher runs `claude` with `--permission-mode bypassPermissions` by default, so the tools are
 allowed; if you set another permission mode in `extra_args`, add
 `--allowedTools mcp__lanehub` there too.
+
+**Who can make it do things.** Only the lane's **owner**: the Telegram username
+in the bot card. Their messages resume the session with the permissions above.
+Anyone else gets an answer from a separate, fresh `claude -p` that can only read
+the project's files (no commands, edits or MCP servers; `.env` and key files are
+refused), and the watcher posts it. `extra_args` doesn't change that. With no
+owner set, everybody is answered this way. Whoever is in the chat can still ask
+about anything else in the project folder, so don't keep private files there.
 
 That's the whole install. Now write `@your_bot_username` in the group and the
 watcher resumes your Claude Code session to answer. To keep it running after you
@@ -102,7 +110,8 @@ Use a JSON config instead of env vars:
      is gitignored regardless.
    - `project_dir` — the working directory to run `claude` in (where the
      session and its CLAUDE.md live).
-   - `extra_args` — optional; passed through to `claude` (e.g. permission mode).
+   - `extra_args` — optional; passed through to `claude` for the owner's messages
+     (e.g. permission mode).
 
 2. Export the key(s) and run:
 
