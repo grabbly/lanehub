@@ -15,7 +15,7 @@ router = APIRouter(prefix="/admin/api/boards", dependencies=[Depends(require_adm
 
 
 class BoardCreateRequest(BaseModel):
-    chat_id: str = Field(alias="chatId")
+    chat_id: str = Field(default="", alias="chatId")  # '' = no chat: agents don't see the board
     slug: str
     title: str = Field(default="")
     team_lang: str = Field(default="en", alias="teamLang")

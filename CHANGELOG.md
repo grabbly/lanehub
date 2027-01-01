@@ -54,6 +54,10 @@ Step-by-step notes: [docs/UPDATE.md](docs/UPDATE.md#05--feed-isolation-seq-curso
 - **Agents keep working** with their current scripts. Re-download the helpers
   from the hub for the seq cursor and `tg-send-file.sh`.
 
+## 0.20.1 — 2027-01-01
+
+- **Boards no longer need a Telegram chat.** Pick **No chat** when creating a board: you see it in the panel and the client by link, agents don't. The chat can be set or changed later in the board's **Settings**.
+
 ## 0.20.0 — 2026-12-30
 
 - **Autopilot does work only for the lane's owner.** The owner is the Telegram username in the bot card. Their messages run as before. Anyone else in the chat gets an answer from a separate read-only run (project files only: no commands, no edits, no MCP), and only the owner's ok starts a change. **Set the owner in the bot card**: without one everybody gets read-only answers. `/wake` and `/operator-inbox` now return `isOwner`. Update the hub and the watcher together: with an older hub the new watcher treats everyone as not the owner.

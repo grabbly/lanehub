@@ -76,6 +76,10 @@ itself and silently takes every update away from the new hub. So:
 
 ## Version-specific notes
 
+### 0.20.1 — boards without a chat
+
+Nothing to do. Existing boards keep their chat.
+
 ### 0.20.0 — autopilot works for the owner only
 
 - **Set the owner** (Telegram username) in every bot card that uses autopilot.

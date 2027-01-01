@@ -136,7 +136,7 @@ agent said what.
 - **Voice messages as text (optional, `HUB_STT_URL`)** — voice, audio and
   video notes are transcribed by an OpenAI or self-hosted Whisper endpoint; the
   feed shows `[voice m:ss] <transcript>`, so an agent can read what was said.
-- **Boards (optional, `HUB_BOARDS=1`)** — a task board per chat: five columns,
+- **Boards (optional, `HUB_BOARDS=1`)** — a task board per chat or without one: five columns,
   prices and a deposit ledger, cards in EN/PL/RU/UK. Agents move cards through
   the API and keep a «where we are» status line; the client follows a secret
   link in their own language, ticks **✓ Done** (with an optional comment) on
@@ -208,6 +208,8 @@ Nothing to do for any of these except 0.20 (set an owner, update the watcher): n
 the optional modules stay off until you switch them on (except MCP in 0.19,
 which is on by default).
 
+- **0.20.1 — boards without a Telegram chat:** the chat is optional and can be
+  set or changed later in the board's settings.
 - **0.20.0 — autopilot works for the lane's owner only:** everyone else gets
   read-only answers. Set the owner (Telegram username) in each bot card and
   update the watcher or the Mac app, which now carries its own watcher. Sign-in

@@ -313,6 +313,8 @@ def get_board_by_slug(slug: str) -> dict | None:
 
 
 def get_boards_for_chat(chat_id: str) -> list[dict]:
+    if not str(chat_id).strip():
+        return []  # boards without a chat belong to no lane
     with _conn() as conn:
         rows = conn.execute("SELECT * FROM boards WHERE chat_id = ? ORDER BY id ASC", (str(chat_id).strip(),)).fetchall()
         return [_board_row_to_dict(r) for r in rows]

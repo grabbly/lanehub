@@ -1,8 +1,10 @@
-# Boards — a task board per chat, with a read-only client page
+# Boards — task boards with a read-only client page
 
-Optional module (off by default). A board belongs to one Telegram chat: the
-team and its agents keep the work on it, and the client follows along on a
-secret read-only link, in their own language.
+Optional module (off by default). A board usually belongs to one Telegram
+chat: the team and its agents keep the work on it, and the client follows along on a
+secret read-only link, in their own language. The chat is optional: agents don't
+see a board without one, only the panel and the client link do. Set or change the
+chat later in the board's **Settings**.
 
 Enable it with `HUB_BOARDS=1` in `.env` and restart. With the flag off none of
 the routes below exist (404) and nothing is shown in the panel.
@@ -188,7 +190,7 @@ jump around; the footer shows the one balance that matters.
 ## Operator API
 
 Cookie session, under `/admin/api/boards`: list/create boards, `GET/PATCH/DELETE
-/{id}` (PATCH accepts `statusI18n`), `POST /{id}/rotate-client-token`, cards (`/{id}/tasks…`, including
+/{id}` (PATCH accepts `statusI18n`; `chatId` is optional, `""` = no chat), `POST /{id}/rotate-client-token`, cards (`/{id}/tasks…`, including
 DELETE, PATCH with `archived: true|false`, `?archived=1|all`), ledger (`/{id}/ledger…`), `/{id}/events`, and `POST /{id}/import`
 (with `dryRun`). The panel's **Boards** tab is built on these.
 

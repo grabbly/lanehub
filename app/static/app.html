@@ -734,8 +734,9 @@
   <div class="dlg-hd"><h2>New board</h2><button class="ghost" id="bd-nb-close" aria-label="Close">✕</button></div>
   <form id="bd-nb-form">
     <div class="dlg-bd">
-      <label class="lbl" for="bd-nb-chat">Telegram chat</label>
-      <select class="txt" id="bd-nb-chat" required></select>
+      <label class="lbl" for="bd-nb-chat">Telegram chat (optional)</label>
+      <select class="txt" id="bd-nb-chat"></select>
+      <div class="help">Agents of this chat's bots can read and edit the board. Without a chat only you see it here, and the client by link.</div>
 
       <label class="lbl" for="bd-nb-slug">Board slug (used in URL)</label>
       <input class="txt mono" id="bd-nb-slug" required pattern="[a-z0-9][a-z0-9_-]{0,31}" placeholder="e.g. acme-site" maxlength="32">
@@ -835,6 +836,10 @@
     <div class="dlg-bd" style="max-height:75vh; overflow-y:auto;">
       <label class="lbl" for="bd-st-title">Title</label>
       <input class="txt" id="bd-st-title" maxlength="100" required>
+
+      <label class="lbl" for="bd-st-chat">Telegram chat (optional)</label>
+      <select class="txt" id="bd-st-chat"></select>
+      <div class="help">Agents of this chat's bots can read and edit the board. Without a chat only you see it here, and the client by link.</div>
 
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
         <div>
@@ -3210,8 +3215,8 @@ async function renderBoardsTab() {
   try { localStorage.setItem('lanehub.board', currentBoardId); } catch (e) {}
 
   $('bd-board-select').replaceChildren(...boardsList.map(b => {
-    const cName = getChatTitle(b.chatId);
-    return new Option(`${b.title || b.slug} · ${cName}`, b.id);
+    const cName = b.chatId ? ` · ${getChatTitle(b.chatId)}` : '';
+    return new Option(`${b.title || b.slug}${cName}`, b.id);
   }));
   $('bd-board-select').value = currentBoardId;
 
@@ -3257,7 +3262,7 @@ function renderBoardHeader() {
   if (!currentBoard) return;
   const b = currentBoard;
   $('bd-title').textContent = b.title || b.slug;
-  const cTitle = getChatTitle(b.chatId);
+  const cTitle = b.chatId ? getChatTitle(b.chatId) : 'No chat';
   const rateText = b.rate != null ? `rate ${b.rate} ${b.currency}/h` : 'no rate';
   $('bd-sub').textContent = `${cTitle} · ${rateText} · hours = price ÷ rate`;
 
@@ -3981,13 +3986,17 @@ async function renderArchiveView() {
   }
 }
 
+function fillBoardChats(selectId, chatId) {
+  const current = String(chatId || '');
+  const chats = getBoundChats();
+  if (current && !chats.some(c => c.id === current)) chats.push({ id: current, title: getChatTitle(current) });
+  $(selectId).replaceChildren(new Option('No chat', ''), ...chats.map(c => new Option(c.title || c.id, c.id)));
+  $(selectId).value = current;
+}
+
 function openNewBoardDialog(preselectedChatId = null) {
   $('bd-nb-error').textContent = '';
-  const boundChats = getBoundChats();
-  $('bd-nb-chat').replaceChildren(...boundChats.map(c => new Option(c.title || c.id, c.id)));
-  if (preselectedChatId && boundChats.some(c => c.id === String(preselectedChatId))) {
-    $('bd-nb-chat').value = String(preselectedChatId);
-  }
+  fillBoardChats('bd-nb-chat', preselectedChatId);
   $('bd-nb-slug').value = '';
   $('bd-nb-title').value = '';
   $('bd-nb-team-lang').value = 'en';
@@ -4353,6 +4362,7 @@ function initBoardsModule() {
     if (!currentBoard) return;
     $('bd-st-error').textContent = '';
     $('bd-st-title').value = currentBoard.title || '';
+    fillBoardChats('bd-st-chat', currentBoard.chatId);
     $('bd-st-team-lang').value = currentBoard.teamLang || 'en';
     $('bd-st-client-lang').value = currentBoard.clientLang || 'en';
     $('bd-st-rate').value = currentBoard.rate != null ? currentBoard.rate : '';
@@ -4381,7 +4391,10 @@ function initBoardsModule() {
     try {
       const res = await boardApi(`/admin/api/boards/${currentBoardId}`, {
         method: 'PATCH',
-        body: JSON.stringify({ title, teamLang, clientLang, rate, currency }),
+        body: JSON.stringify({
+          title, teamLang, clientLang, rate, currency,
+          ...($('bd-st-chat').value !== String(currentBoard.chatId || '') && { chatId: $('bd-st-chat').value }),
+        }),
       });
       if (!res.ok) {
         $('bd-st-error').textContent = res.data?.detail || 'Failed to save settings';
