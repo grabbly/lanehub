@@ -76,6 +76,23 @@ itself and silently takes every update away from the new hub. So:
 
 ## Version-specific notes
 
+### 0.21.0 — quiet voice messages get their text
+
+Nothing to do by hand; no schema change.
+
+- **The image is larger:** it now includes ffmpeg, so the rebuild downloads more
+  (`docker compose up -d --build`). To keep the image as before, build with
+  `--build-arg WITH_FFMPEG=0`; then volume normalisation is skipped and the rest
+  of the fix still works. Without Docker, install ffmpeg on the host
+  (`apt install ffmpeg`) if you want normalisation.
+- **Empty transcripts of recordings longer than 2 s are now `failed`, not `done`**
+  (after one automatic retry). An agent that shows `transcriptStatus` sees
+  `failed` instead of an empty text and can ask `/transcribe` again.
+- **Voice messages already stored with an empty text** are re-run when an agent
+  asks for them: `POST /{lane}/transcribe/{fileId}` (MCP `get_file` does this).
+- New settings, both optional: `HUB_STT_LOUDNORM` (`retry` default, `always`,
+  `off`) and `HUB_STT_EMPTY_MIN_SECONDS` (default `2`).
+
 ### 0.20.1 — boards without a chat
 
 Nothing to do. Existing boards keep their chat.

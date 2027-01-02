@@ -561,3 +561,196 @@ def test_stt_key_header_setting(monkeypatch):
     monkeypatch.setattr(settings, "stt_key_header", "Authorization")
     asyncio.run(transcribe(b"abc", "v.ogg", "audio/ogg"))
     assert seen == {"auth": f"Bearer {fake_value}", "x": None}
+
+
+# --- empty transcripts of quiet recordings ---------------------------------
+
+
+def _run_due():
+    with db.connect() as conn:
+        conn.execute("UPDATE transcripts SET next_try_at = 0")
+    return asyncio.run(runtime.stt_step())
+
+
+def test_empty_text_on_long_voice_is_retried_once_with_loudnorm(client, monkeypatch):
+    """"" for a 63 s voice is not done: one retry (normalised), then a real text."""
+    monkeypatch.setattr(settings, "stt_url", "http://fake-stt.local/transcribe")
+    monkeypatch.setattr(settings, "stt_loudnorm", "retry")
+    login(client)
+    make_lane(client, slug="backend")
+    _push_voice(client, "backend", duration=63, file_id="fid_q", file_unique_id="uid_q")
+
+    norm_calls, stt_calls = [], []
+
+    async def fake_loudnorm(data, filename, mime):
+        norm_calls.append(filename)
+        return b"LOUD", "loud.ogg", "audio/ogg"
+
+    async def fake_transcribe(data, filename, mime):
+        stt_calls.append(data)
+        return {"text": "" if len(stt_calls) == 1 else "тихий голос"}
+
+    monkeypatch.setattr("app.stt.loudnorm", fake_loudnorm)
+    monkeypatch.setattr("app.stt.transcribe", fake_transcribe)
+
+    now = int(time.time())
+    assert asyncio.run(runtime.stt_step()) is True
+    r = db.get_transcript("uid_q")
+    assert (r["status"], r["attempts"]) == ("pending", 1)
+    assert r["error"].startswith("empty transcript")
+    assert r["next_try_at"] >= now + 20
+    assert norm_calls == []  # first pass sends the file as is
+
+    assert _run_due() is True
+    r = db.get_transcript("uid_q")
+    assert (r["status"], r["text"]) == ("done", "тихий голос")
+    assert len(norm_calls) == 1  # the retry was normalised
+    assert stt_calls[1] == b"LOUD"
+
+
+def test_empty_twice_becomes_failed_and_transcribe_requeues(client, monkeypatch):
+    monkeypatch.setattr(settings, "stt_url", "http://fake-stt.local/transcribe")
+    monkeypatch.setattr(settings, "stt_loudnorm", "off")
+    login(client)
+    lane = make_lane(client, slug="backend")
+    auth = {"X-Bridge-Token": lane["apiKey"]}
+    _push_voice(client, "backend", duration=63, file_id="fid_e", file_unique_id="uid_e")
+
+    async def silent(data, filename, mime):
+        return {"text": "  "}
+
+    async def no_norm(*a):
+        raise AssertionError("loudnorm must not run when HUB_STT_LOUDNORM=off")
+
+    monkeypatch.setattr("app.stt.transcribe", silent)
+    monkeypatch.setattr("app.stt.loudnorm", no_norm)
+    asyncio.run(runtime.stt_step())
+    _run_due()
+    r = db.get_transcript("uid_e")
+    assert (r["status"], r["attempts"]) == ("failed", 2)
+    assert "63s" in r["error"]
+
+    res = client.post("/backend/transcribe/fid_e", headers=auth)
+    assert res.json() == {"status": "pending", "transcript": None}
+    assert db.get_transcript("uid_e")["attempts"] == 0
+
+
+def test_short_voice_may_be_empty(client, monkeypatch):
+    """A 1–2 s clip can be silence: empty text there is still done."""
+    monkeypatch.setattr(settings, "stt_url", "http://fake-stt.local/transcribe")
+    login(client)
+    make_lane(client, slug="backend")
+    _push_voice(client, "backend", duration=2, file_id="fid_s", file_unique_id="uid_s")
+
+    async def silent(data, filename, mime):
+        return {"text": ""}
+
+    monkeypatch.setattr("app.stt.transcribe", silent)
+    asyncio.run(runtime.stt_step())
+    r = db.get_transcript("uid_s")
+    assert (r["status"], r["text"]) == ("done", "")
+
+
+def test_transcribe_requeues_old_empty_done(client, monkeypatch):
+    """Rows an older hub stored as done + "" are re-run on request."""
+    monkeypatch.setattr(settings, "stt_url", "http://fake-stt.local/transcribe")
+    login(client)
+    lane = make_lane(client, slug="backend")
+    auth = {"X-Bridge-Token": lane["apiKey"]}
+    _push_voice(client, "backend", duration=63, file_id="fid_o", file_unique_id="uid_o")
+    db.update_transcript_done("uid_o", text="")
+
+    res = client.post("/backend/transcribe/fid_o", headers=auth)
+    assert res.json() == {"status": "pending", "transcript": None}
+    r = db.get_transcript("uid_o")
+    assert (r["status"], r["attempts"], r["text"]) == ("pending", 0, None)
+
+    # A real (non-empty) done is not touched by asking again.
+    db.update_transcript_done("uid_o", text="готово")
+    res = client.post("/backend/transcribe/fid_o", headers=auth)
+    assert res.json() == {"status": "done", "transcript": "готово"}
+
+
+def test_loudnorm_modes(monkeypatch):
+    from app import stt
+
+    monkeypatch.setattr(settings, "stt_loudnorm", "retry")
+    assert (stt.loudnorm_wanted(0), stt.loudnorm_wanted(1)) == (False, True)
+    monkeypatch.setattr(settings, "stt_loudnorm", "always")
+    assert stt.loudnorm_wanted(0) is True
+    monkeypatch.setattr(settings, "stt_loudnorm", "off")
+    assert stt.loudnorm_wanted(5) is False
+
+
+def test_loudnorm_without_ffmpeg_returns_original(monkeypatch):
+    from app import stt
+
+    monkeypatch.setattr("app.stt.shutil.which", lambda name: None)
+    out = asyncio.run(stt.loudnorm(b"raw", "a.oga", "audio/ogg"))
+    assert out == (b"raw", "a.oga", "audio/ogg")
+
+
+def test_loudnorm_bad_input_returns_original():
+    import shutil
+
+    from app import stt
+
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg not installed")
+    out = asyncio.run(stt.loudnorm(b"not audio at all", "a.oga", "audio/ogg"))
+    assert out == (b"not audio at all", "a.oga", "audio/ogg")
+
+
+def test_loudnorm_real_ffmpeg_makes_quiet_audio_louder(tmp_path):
+    import re
+    import shutil
+    import subprocess
+
+    from app import stt
+
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        pytest.skip("ffmpeg not installed")
+    src = tmp_path / "quiet.ogg"
+    subprocess.run(
+        [ffmpeg, "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=300:duration=3",
+         "-af", "volume=-40dB", "-c:a", "libopus", str(src)],
+        check=True,
+    )
+
+    def mean_db(path):
+        res = subprocess.run([ffmpeg, "-i", str(path), "-af", "volumedetect", "-f", "null", "-"],
+                             capture_output=True, text=True)
+        return float(re.search(r"mean_volume: (-?[\d.]+) dB", res.stderr).group(1))
+
+    data, name, mime = asyncio.run(stt.loudnorm(src.read_bytes(), "quiet.oga", "audio/ogg"))
+    assert (name, mime) == ("quiet.ogg", "audio/ogg")
+    out = tmp_path / "out.ogg"
+    out.write_bytes(data)
+    assert mean_db(out) > mean_db(src) + 15
+
+
+def test_loudnorm_does_not_follow_playlists(tmp_path):
+    """A playlist posted as audio must not make ffmpeg open other files."""
+    import shutil
+    import subprocess
+
+    from app import stt
+
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        pytest.skip("ffmpeg not installed")
+    other = tmp_path / "other.ts"
+    subprocess.run([ffmpeg, "-loglevel", "error", "-f", "lavfi", "-i", "sine=duration=3", "-c:a", "aac", str(other)],
+                   check=True)
+    hls = f"#EXTM3U\n#EXT-X-TARGETDURATION:3\n#EXTINF:3,\n{other}\n#EXT-X-ENDLIST\n".encode()
+    concat = f"ffconcat version 1.0\nfile '{other}'\n".encode()
+    for playlist in (hls, concat):
+        assert asyncio.run(stt.loudnorm(playlist, "a.ogg", "audio/ogg")) == (playlist, "a.ogg", "audio/ogg")
+
+
+def test_requeue_keeps_a_transcript_that_has_text(client):
+    db.enqueue_transcript(file_unique_id="u1", lane_slug="dev", file_id="f1", kind="voice", duration=5)
+    db.update_transcript_done("u1", text="hello", language="en")
+    db.requeue_transcript("u1")
+    assert db.get_transcript("u1")["text"] == "hello"

@@ -584,9 +584,24 @@ class LaneRuntime:
                 data, ctype = await telegram.download_file(lane["bot_token"], file_path)
                 filename = file_path.rsplit("/", 1)[-1] if "/" in file_path else file_path
             from . import stt
+            if stt.loudnorm_wanted(attempts):
+                data, filename, ctype = await stt.loudnorm(data, filename, ctype)
             result = await stt.transcribe(data, filename, ctype)
             text = (result.get("text") or "").strip()
             language = result.get("language")
+            duration = row.get("duration")
+            if stt.is_suspicious_empty(text, duration):
+                # A quiet recording can come back as "" — not a success. Retry
+                # once (normalised, see HUB_STT_LOUDNORM), then mark it failed
+                # so asking /transcribe again re-runs it.
+                new_attempts = attempts + 1
+                err = f"{stt.EMPTY_MARK}: STT returned no text for a {duration}s recording"
+                LOG.warning("STT empty result for %s (attempt %d, %ss)", fuid, new_attempts, duration)
+                if (row.get("error") or "").startswith(stt.EMPTY_MARK) or new_attempts >= 3:
+                    db.update_transcript_failed(fuid, attempts=new_attempts, error=err)
+                else:
+                    db.update_transcript_retry(fuid, attempts=new_attempts, next_try_at=now + 30, error=err)
+                return True
             db.update_transcript_done(fuid, text=text, language=language)
             return True
         except Exception as exc:

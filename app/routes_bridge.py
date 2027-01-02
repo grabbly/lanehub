@@ -28,7 +28,7 @@ from fastapi import APIRouter, File, Form, Header, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field, model_validator
 
-from . import db, meet, messenger, operator, telegram
+from . import db, meet, messenger, operator, stt, telegram
 from .autopilot import (
     AUTO_PREFIX,
     get_autopilot_state,
@@ -452,8 +452,13 @@ async def transcribe_file(lane_slug: str, file_id: str, x_bridge_token: str = He
         raise HTTPException(status_code=400, detail="media is not transcribable")
 
     existing = db.get_transcript(fuid)
-    if existing and existing["status"] == "failed":
-        # Asking again is the retry button: e.g. after fixing the STT settings.
+    empty_done = bool(
+        existing and existing["status"] == "done"
+        and stt.is_suspicious_empty(existing.get("text"), existing.get("duration") or media.get("duration"))
+    )
+    if existing and (existing["status"] == "failed" or empty_done):
+        # Asking again is the retry button: e.g. after fixing the STT settings,
+        # or for a quiet recording an older hub stored as empty `done`.
         db.requeue_transcript(fuid)
         return {"status": "pending", "transcript": None}
     if existing:

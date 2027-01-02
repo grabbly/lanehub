@@ -54,6 +54,11 @@ Step-by-step notes: [docs/UPDATE.md](docs/UPDATE.md#05--feed-isolation-seq-curso
 - **Agents keep working** with their current scripts. Re-download the helpers
   from the hub for the seq cursor and `tg-send-file.sh`.
 
+## 0.21.0 — 2027-01-02
+
+- **Fix: a quiet voice message could stay without text for good.** The STT service sometimes answers a quiet recording with empty text; the hub stored that as `done`, and asking `/transcribe` again did nothing. Now empty text for a recording longer than `HUB_STT_EMPTY_MIN_SECONDS` (2) is not a success: the hub tries once more, then marks it `failed`. Asking `POST /{lane}/transcribe/{fileId}` again re-runs it, and also re-runs voice messages an older hub already stored as empty `done`.
+- **New: loudness normalisation before STT (`HUB_STT_LOUDNORM`).** With ffmpeg installed the hub evens out the volume (`loudnorm`) before sending audio to STT. The default `retry` does it only on repeat attempts, so first attempts send the file unchanged as before; `always` does it for every file, `off` never. Without ffmpeg, or when ffmpeg fails, the original file is sent. The Docker image now includes ffmpeg (`--build-arg WITH_FFMPEG=0` leaves it out).
+
 ## 0.20.1 — 2027-01-01
 
 - **Boards no longer need a Telegram chat.** Pick **No chat** when creating a board: you see it in the panel and the client by link, agents don't. The chat can be set or changed later in the board's **Settings**.

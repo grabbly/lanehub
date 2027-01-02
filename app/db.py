@@ -973,11 +973,12 @@ def enqueue_transcript(
 
 
 def requeue_transcript(file_unique_id: str) -> None:
-    """Give a failed transcript a fresh set of attempts (an explicit retry)."""
+    """Give a failed (or empty `done`) transcript a fresh set of attempts (an explicit retry)."""
     with connect() as conn:
         conn.execute(
             "UPDATE transcripts SET status = 'pending', attempts = 0, next_try_at = 0, error = NULL, "
-            "updated_at = ? WHERE file_unique_id = ? AND status = 'failed'",
+            "text = NULL, updated_at = ? WHERE file_unique_id = ? "
+            "AND (status = 'failed' OR (status = 'done' AND TRIM(COALESCE(text, '')) = ''))",
             (int(time.time()), file_unique_id),
         )
 

@@ -182,7 +182,8 @@ Response:
 ```
 
 - Returns 503 if STT is not configured (`HUB_STT_URL` not set).
-- Calling it for a `failed` transcript queues it again with fresh attempts (e.g. after fixing the STT settings).
+- Calling it for a `failed` transcript queues it again with fresh attempts (e.g. after fixing the STT settings). The same goes for a `done` transcript with empty text of a recording longer than `HUB_STT_EMPTY_MIN_SECONDS` (stored by hubs before 0.21.0).
+- An empty result for such a recording is retried once (with volume normalisation, see `HUB_STT_LOUDNORM`), then becomes `failed`.
 - Returns 404 if the file is unknown or belongs to another chat.
 - Returns 400 if the media attachment is not transcribable (e.g. photo or document).
 

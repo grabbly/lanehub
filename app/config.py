@@ -9,7 +9,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-VERSION = "0.20.1"
+VERSION = "0.21.0"
 
 
 def _env(name: str, default: str = "") -> str:
@@ -112,6 +112,18 @@ class Settings:
 
     # Request timeout in seconds for transcription calls.
     stt_timeout: float = field(default_factory=lambda: float(_env("HUB_STT_TIMEOUT", "600")))
+
+    # Loudness normalisation (ffmpeg `loudnorm`) before audio goes to STT, for
+    # quiet recordings that come back as empty text. `retry` (default) touches
+    # only repeat attempts, so a first pass sends the file unchanged; `always`
+    # normalises every file; `off` never. Without ffmpeg on PATH, or if ffmpeg
+    # fails, the original file is sent.
+    stt_loudnorm: str = field(default_factory=lambda: _env("HUB_STT_LOUDNORM", "retry").lower())
+
+    # An empty transcript of a recording longer than this many seconds is not
+    # a success: it is retried once, then marked `failed` (retryable via
+    # POST /{lane}/transcribe/{file_id}).
+    stt_empty_min_seconds: int = field(default_factory=lambda: int(_env("HUB_STT_EMPTY_MIN_SECONDS", "2")))
 
     @property
     def stt_enabled(self) -> bool:

@@ -7,7 +7,11 @@ of most self-hosted Whisper servers, so either works: the key goes as
 """
 from __future__ import annotations
 
+import asyncio
 import logging
+import os
+import shutil
+import tempfile
 from typing import Any
 
 import httpx
@@ -77,3 +81,72 @@ async def transcribe(data: bytes, filename: str, mime: str | None) -> dict[str, 
         raise SttError("STT response missing 'text' string")
 
     return res
+
+
+# Error text kept on a row whose STT reply was empty, so the worker can tell
+# "already retried once" from a first empty result.
+EMPTY_MARK = "empty transcript"
+
+
+# Containers ffmpeg may open: the files come from chat members, and playlist
+# formats (HLS, concat) would let one pull in other files or addresses.
+FFMPEG_INPUTS = "ogg,mp3,aac,flac,wav,caf,amr,mov,mp4,m4a,3gp,3g2,mj2,matroska,webm"
+
+
+def is_suspicious_empty(text: str | None, duration: int | None) -> bool:
+    """True when an empty transcript can't be right: the recording is long
+    enough to hold speech. Unknown duration is taken at face value."""
+    if (text or "").strip():
+        return False
+    return duration is not None and duration > settings.stt_empty_min_seconds
+
+
+def loudnorm_wanted(attempt: int) -> bool:
+    mode = settings.stt_loudnorm
+    if mode in ("always", "1", "on", "true", "yes"):
+        return True
+    if mode == "retry":
+        return attempt > 0
+    return False
+
+
+async def loudnorm(data: bytes, filename: str, mime: str | None) -> tuple[bytes, str, str | None]:
+    """Normalise loudness with ffmpeg and re-encode as Ogg/Opus.
+
+    Returns (data, filename, mime). Gives back the input unchanged when ffmpeg
+    is not installed or fails, so normalising can never lose a transcript.
+    """
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        LOG.info("loudnorm skipped: ffmpeg not found")
+        return data, filename, mime
+    with tempfile.TemporaryDirectory(prefix="lanehub-stt-") as tmp:
+        src = os.path.join(tmp, "in")
+        dst = os.path.join(tmp, "out.ogg")
+        with open(src, "wb") as fh:
+            fh.write(data)
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+                "-protocol_whitelist", "file", "-format_whitelist", FFMPEG_INPUTS,
+                "-i", src, "-vn", "-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
+                "-ac", "1", "-ar", "48000", "-c:a", "libopus", "-b:a", "48k", dst,
+                stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
+            )
+            try:
+                _, err = await asyncio.wait_for(proc.communicate(), timeout=120)
+            except asyncio.TimeoutError:
+                proc.kill()
+                await proc.wait()
+                LOG.warning("loudnorm timed out; sending the original file")
+                return data, filename, mime
+        except Exception as exc:
+            LOG.warning("loudnorm could not run ffmpeg: %s", exc)
+            return data, filename, mime
+        if proc.returncode != 0 or not os.path.exists(dst) or os.path.getsize(dst) == 0:
+            LOG.warning("loudnorm failed (exit %s): %s", proc.returncode, (err or b"").decode(errors="replace")[:200])
+            return data, filename, mime
+        with open(dst, "rb") as fh:
+            out = fh.read()
+    base = (filename or "audio").rsplit(".", 1)[0]
+    return out, f"{base}.ogg", "audio/ogg"

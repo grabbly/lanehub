@@ -202,12 +202,16 @@ Already running an older version? See [docs/UPDATE.md](docs/UPDATE.md) — it's
 `git pull` + `docker compose up -d --build`; any schema migration runs by
 itself on start.
 
-## What's new in 0.9–0.20
+## What's new in 0.9–0.21
 
 Nothing to do for any of these except 0.20 (set an owner, update the watcher): new tables and columns are added on start,
 the optional modules stay off until you switch them on (except MCP in 0.19,
 which is on by default).
 
+- **0.21.0 — quiet voice messages get their text:** an empty transcript of a
+  recording longer than 2 s is retried once (volume evened out with ffmpeg,
+  `HUB_STT_LOUDNORM`), then marked `failed`, and asking `/transcribe` again
+  re-runs it.
 - **0.20.1 — boards without a Telegram chat:** the chat is optional and can be
   set or changed later in the board's settings.
 - **0.20.0 — autopilot works for the lane's owner only:** everyone else gets
@@ -388,6 +392,8 @@ Russian overview: [docs/README.ru.md](docs/README.ru.md).
 | `HUB_STT_MODEL` | *(empty)* | Optional `model` field (OpenAI: `whisper-1`) |
 | `HUB_STT_LANGUAGE` | *(empty)* | Optional language code passed as form field `language`; empty = auto |
 | `HUB_STT_MAX_SECONDS` | `900` | Maximum media duration in seconds for transcription; longer is marked `skipped` |
+| `HUB_STT_LOUDNORM` | `retry` | Even out the volume with ffmpeg `loudnorm` before STT: `retry` = only on repeat attempts (e.g. after an empty result), `always`, `off`. Skipped when ffmpeg is missing or fails |
+| `HUB_STT_EMPTY_MIN_SECONDS` | `2` | Empty text for a longer recording is not a success: retried once, then `failed` (ask `/transcribe` again to re-run) |
 | `HUB_STT_TIMEOUT` | `600` | Timeout in seconds for transcription requests |
 
 ## Development
